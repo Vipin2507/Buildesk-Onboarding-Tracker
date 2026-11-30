@@ -97,12 +97,12 @@ function Field({
   className?: string;
 }) {
   return (
-    <div className={cn("space-y-0.5", className)}>
+    <div className={cn("min-w-0 space-y-0.5", className)}>
       <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-        {Icon && <Icon className="h-3 w-3" />}
+        {Icon && <Icon className="h-3 w-3 shrink-0" />}
         {label}
       </div>
-      <div className="text-sm">{children}</div>
+      <div className="break-words text-sm [overflow-wrap:anywhere]">{children}</div>
     </div>
   );
 }
@@ -599,7 +599,7 @@ function Section({
   return (
     <section className={cn("card-soft space-y-2 p-3 md:col-span-1", className)}>
       <h4 className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h4>
-      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
+      <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
     </section>
   );
 }

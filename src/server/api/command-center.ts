@@ -3,6 +3,12 @@ import { z } from "zod";
 
 import { ApiError, requireUser, resultErr, resultOk } from "@/server/auth/session";
 import {
+  attendanceCenter,
+  attendanceDay,
+  getAttendancePolicy,
+  saveAttendancePolicy,
+} from "@/server/lib/attendance";
+import {
   buildOverview,
   crmSummary,
   employeeDetail,
@@ -11,8 +17,11 @@ import {
   heartbeat,
   listAudit,
   listDirectoryUsers,
+  employeeIntelligence,
   listEmployees,
   listEvents,
+  liveActivity,
+  monitoringEventDetail,
   listSecurity,
   listSessions,
   recordNavigation,
@@ -79,6 +88,12 @@ export const adminOverview = createServerFn({ method: "GET" })
     guard(() => (requireAdmin(), buildOverview(data.from, data.to, data.app))),
   );
 
+export const adminEmployeeIntelligence = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => rangeInput.parse(data))
+  .handler(async ({ data }) =>
+    guard(() => (requireAdmin(), employeeIntelligence(data.from, data.to, data.app))),
+  );
+
 export const adminEmployees = createServerFn({ method: "GET" })
   .inputValidator((data: unknown) =>
     z
@@ -97,6 +112,24 @@ export const adminEmployee = createServerFn({ method: "GET" })
     guard(() => (requireAdmin(), employeeDetail(data.id, data.from, data.to))),
   );
 
+const liveInput = rangeInput.extend({
+  category: z.enum(["all", "auth", "navigation", "security", "login"]).optional(),
+  employeeId: z.string().optional(),
+  module: z.string().optional(),
+  outcome: z.enum(["all", "success", "failed", "warning"]).optional(),
+  q: z.string().optional(),
+  limit: z.number().optional(),
+  offset: z.number().optional(),
+});
+
+export const adminLiveActivity = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => liveInput.parse(data))
+  .handler(async ({ data }) => guard(() => (requireAdmin(), liveActivity(data))));
+
+export const adminMonitoringEvent = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => z.object({ id: z.string().min(1) }).parse(data))
+  .handler(async ({ data }) => guard(() => (requireAdmin(), monitoringEventDetail(data.id))));
+
 export const adminEvents = createServerFn({ method: "GET" })
   .inputValidator((data: unknown) =>
     rangeInput
@@ -110,6 +143,56 @@ export const adminEvents = createServerFn({ method: "GET" })
       .parse(data),
   )
   .handler(async ({ data }) => guard(() => (requireAdmin(), listEvents(data))));
+
+const attendanceInput = z.object({
+  from: z.string().min(4),
+  to: z.string().min(4),
+  app: z.enum(["all", "erp", "crm"]).optional(),
+  q: z.string().optional(),
+  department: z.string().optional(),
+  designation: z.string().optional(),
+  device: z.string().optional(),
+  attendanceStatus: z.enum(["all", "attended", "present", "late", "absent", "half", "incomplete"]).optional(),
+  sessionStatus: z.enum(["all", "open", "active", "idle", "stale", "ended", "terminated", "abnormal", "problem"]).optional(),
+  presence: z.enum(["all", "online", "offline"]).optional(),
+  duration: z.enum(["all", "lt4", "h4", "h6", "gt8"]).optional(),
+  grain: z.enum(["day", "week", "month"]).optional(),
+  sort: z.enum(["name", "login", "duration", "status", "sessions"]).optional(),
+  dir: z.enum(["asc", "desc"]).optional(),
+  page: z.number().optional(),
+  pageSize: z.number().optional(),
+  export: z.boolean().optional(),
+});
+
+export const adminAttendance = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => attendanceInput.parse(data))
+  .handler(async ({ data }) => guard(() => (requireAdmin(), attendanceCenter(data))));
+
+export const adminAttendanceDay = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) =>
+    z.object({ employeeId: z.string().min(1), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(data),
+  )
+  .handler(async ({ data }) => guard(() => (requireAdmin(), attendanceDay(data.employeeId, data.date))));
+
+export const adminAttendancePolicy = createServerFn({ method: "GET" }).handler(async () =>
+  guard(() => (requireAdmin(), getAttendancePolicy())),
+);
+
+export const adminSaveAttendancePolicy = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        timezone: z.string().min(1),
+        expectedLogin: z.string().regex(/^\d{2}:\d{2}$/),
+        graceMinutes: z.number(),
+        halfDayMinutes: z.number(),
+        fullDayMinutes: z.number(),
+        standardMinutes: z.number(),
+        workDays: z.array(z.number().int().min(0).max(6)).min(1),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => guard(() => saveAttendancePolicy(requireAdmin(), data)));
 
 export const adminSessions = createServerFn({ method: "GET" })
   .inputValidator((data: unknown) => rangeInput.extend({ q: z.string().optional() }).parse(data))

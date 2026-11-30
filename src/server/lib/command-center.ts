@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, lte, or, sql, type SQL } from "drizzle-orm";
 import { getCookie, getRequestHeader } from "@tanstack/react-start/server";
 
 import { ApiError, hashPassword, newId, nowIso, requireUser, SESSION_COOKIE, toPublicUser } from "@/server/auth/session";
@@ -108,7 +108,9 @@ export function ensureMonitoringSchema() {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS work_sessions_employee_idx ON work_sessions(employee_id);
+    CREATE INDEX IF NOT EXISTS work_sessions_login_idx ON work_sessions(login_at);
     CREATE INDEX IF NOT EXISTS monitoring_events_created_idx ON monitoring_events(created_at);
+    CREATE INDEX IF NOT EXISTS monitoring_events_employee_idx ON monitoring_events(employee_id);
     CREATE INDEX IF NOT EXISTS security_events_created_idx ON security_events(created_at);
     CREATE INDEX IF NOT EXISTS admin_audit_logs_created_idx ON admin_audit_logs(created_at);
   `);
@@ -927,6 +929,491 @@ export function listEvents(input: {
     .offset(offset)
     .all();
   return { total, rows, limit, offset };
+}
+
+export type LiveActivityCategory = "all" | "auth" | "navigation" | "security" | "login";
+
+function activityWindow(from: string, to: string) {
+  const start = new Date(from).getTime();
+  const end = new Date(to).getTime();
+  const span = Math.max(end - start, 1);
+  return {
+    prevFrom: new Date(start - span).toISOString(),
+    prevTo: from,
+  };
+}
+
+function activityFilters(input: {
+  from: string;
+  to: string;
+  app?: MonitorApp;
+  category?: LiveActivityCategory;
+  employeeId?: string;
+  module?: string;
+  outcome?: "all" | "success" | "failed" | "warning";
+  q?: string;
+}) {
+  const filters = [gte(monitoringEvents.createdAt, input.from), lte(monitoringEvents.createdAt, input.to)];
+  if (input.app && input.app !== "all") filters.push(eq(monitoringEvents.application, input.app));
+  if (input.category === "login") {
+    filters.push(eq(monitoringEvents.eventType, "auth"));
+    filters.push(eq(monitoringEvents.action, "Logged in"));
+  } else if (input.category && input.category !== "all") {
+    filters.push(eq(monitoringEvents.eventType, input.category));
+  }
+  if (input.employeeId) filters.push(eq(monitoringEvents.employeeId, input.employeeId));
+  if (input.module) filters.push(eq(monitoringEvents.module, input.module));
+  if (input.outcome === "failed") filters.push(eq(monitoringEvents.action, "Failed login"));
+  if (input.outcome === "warning") filters.push(sql`${monitoringEvents.action} LIKE '%terminated%'`);
+  if (input.outcome === "success") {
+    filters.push(sql`${monitoringEvents.action} != 'Failed login'`);
+    filters.push(sql`${monitoringEvents.action} NOT LIKE '%terminated%'`);
+  }
+  const q = input.q?.trim();
+  if (q) {
+    const like = `%${q}%`;
+    const match = or(
+      sql`${monitoringEvents.action} LIKE ${like}`,
+      sql`${monitoringEvents.employeeName} LIKE ${like}`,
+      sql`${monitoringEvents.module} LIKE ${like}`,
+      sql`${monitoringEvents.id} LIKE ${like}`,
+      sql`${monitoringEvents.sessionId} LIKE ${like}`,
+      sql`${monitoringEvents.resourceId} LIKE ${like}`,
+      sql`${monitoringEvents.resourceType} LIKE ${like}`,
+      sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${monitoringEvents.employeeId} AND (${users.email} LIKE ${like} OR ${users.workEmail} LIKE ${like}))`,
+    );
+    if (match) filters.push(match);
+  }
+  return and(...filters);
+}
+
+export function liveActivity(input: {
+  from: string;
+  to: string;
+  app?: MonitorApp;
+  category?: LiveActivityCategory;
+  employeeId?: string;
+  module?: string;
+  outcome?: "all" | "success" | "failed" | "warning";
+  q?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  ensureMonitoringSchema();
+  const db = getDb();
+  const limit = Math.min(1000, Math.max(1, input.limit ?? 40));
+  const offset = Math.max(0, input.offset ?? 0);
+  const where = activityFilters(input);
+  const { prevFrom, prevTo } = activityWindow(input.from, input.to);
+  const scope = activityFilters({
+    from: input.from,
+    to: input.to,
+    app: input.app,
+    employeeId: input.employeeId,
+  });
+  const previousScope = activityFilters({
+    from: prevFrom,
+    to: prevTo,
+    app: input.app,
+    employeeId: input.employeeId,
+  });
+  const distributionScope = activityFilters({
+    from: input.from,
+    to: input.to,
+    employeeId: input.employeeId,
+  });
+
+  const total = num(
+    db.select({ n: sql<number>`count(*)` }).from(monitoringEvents).where(where).get()?.n,
+  );
+  const countIn = (base: SQL | undefined, extra?: SQL) =>
+    num(
+      db
+        .select({ n: sql<number>`count(*)` })
+        .from(monitoringEvents)
+        .where(and(base, extra))
+        .get()?.n,
+    );
+
+  const rows = db
+    .select()
+    .from(monitoringEvents)
+    .where(where)
+    .orderBy(desc(monitoringEvents.createdAt))
+    .limit(limit)
+    .offset(offset)
+    .all();
+
+  const modules = db
+    .select({ module: monitoringEvents.module })
+    .from(monitoringEvents)
+    .where(and(gte(monitoringEvents.createdAt, input.from), lte(monitoringEvents.createdAt, input.to)))
+    .groupBy(monitoringEvents.module)
+    .all()
+    .map((row) => row.module)
+    .filter((module) => module && module.trim().length > 0);
+
+  const directory = db
+    .select({ id: users.id, name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.active, true))
+    .all()
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const appScope = input.app && input.app !== "all" ? input.app : "all";
+  const active = presenceRows(appScope)
+    .filter((person) => person.status !== "offline")
+    .slice(0, 8)
+    .map((person) => ({
+      id: person.id,
+      name: person.name,
+      email: person.email,
+      application: person.application,
+      module: person.module,
+      status: person.status,
+      lastHeartbeatAt: person.lastHeartbeatAt,
+    }));
+
+  const securityFilters = [
+    gte(securityEvents.createdAt, input.from),
+    lte(securityEvents.createdAt, input.to),
+  ];
+  if (input.app && input.app !== "all") securityFilters.push(eq(securityEvents.application, input.app));
+  const security = db
+    .select()
+    .from(securityEvents)
+    .where(and(...securityFilters))
+    .orderBy(desc(securityEvents.createdAt))
+    .limit(6)
+    .all();
+
+  const loginWhere = and(eq(monitoringEvents.eventType, "auth"), eq(monitoringEvents.action, "Logged in"));
+  const counts = {
+    total: countIn(scope),
+    previousTotal: countIn(previousScope),
+    logins: countIn(scope, loginWhere),
+    previousLogins: countIn(previousScope, loginWhere),
+    navigation: countIn(scope, eq(monitoringEvents.eventType, "navigation")),
+    previousNavigation: countIn(previousScope, eq(monitoringEvents.eventType, "navigation")),
+    security: countIn(scope, eq(monitoringEvents.eventType, "security")),
+    previousSecurity: countIn(previousScope, eq(monitoringEvents.eventType, "security")),
+    activeUsers: presenceRows(appScope).filter((person) => person.status !== "offline").length,
+  };
+  const byApp = {
+    erp: countIn(distributionScope, eq(monitoringEvents.application, "erp")),
+    crm: countIn(distributionScope, eq(monitoringEvents.application, "crm")),
+    admin: countIn(distributionScope, eq(monitoringEvents.application, "admin")),
+  };
+
+  const recorded = num(db.select({ n: sql<number>`count(*)` }).from(monitoringEvents).get()?.n);
+
+  return {
+    syncedAt: new Date().toISOString(),
+    total,
+    recorded,
+    limit,
+    offset,
+    rows,
+    counts,
+    byApp,
+    modules,
+    directory,
+    active,
+    security,
+    supportedCategories: ["auth", "navigation", "security"] as const,
+  };
+}
+
+export function monitoringEventDetail(id: string) {
+  ensureMonitoringSchema();
+  const db = getDb();
+  const event = db.select().from(monitoringEvents).where(eq(monitoringEvents.id, id)).get();
+  if (!event) throw new ApiError(404, "Event not found");
+  const user = event.employeeId
+    ? db.select().from(users).where(eq(users.id, event.employeeId)).get()
+    : undefined;
+  const session = event.sessionId
+    ? db.select().from(workSessions).where(eq(workSessions.id, event.sessionId)).get()
+    : undefined;
+  const related = db
+    .select()
+    .from(monitoringEvents)
+    .where(
+      and(
+        sql`${monitoringEvents.id} != ${event.id}`,
+        event.sessionId
+          ? eq(monitoringEvents.sessionId, event.sessionId)
+          : event.employeeId
+            ? eq(monitoringEvents.employeeId, event.employeeId)
+            : sql`1 = 0`,
+      ),
+    )
+    .orderBy(desc(monitoringEvents.createdAt))
+    .limit(12)
+    .all();
+  return {
+    event,
+    employee: user
+      ? {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          jobTitle: user.jobTitle,
+          department: user.department,
+          productScope: user.productScope,
+        }
+      : null,
+    session: session
+      ? {
+          id: session.id,
+          loginAt: session.loginAt,
+          logoutAt: session.logoutAt,
+          lastActiveAt: session.lastActiveAt,
+          lastHeartbeatAt: session.lastHeartbeatAt,
+          status: session.status,
+          application: session.application,
+          browser: session.browser,
+          os: session.os,
+          device: session.device,
+          ipAddress: session.ipAddress,
+        }
+      : null,
+    related,
+    location: null as string | null,
+  };
+}
+
+function sessionDurationMs(row: {
+  loginAt: string;
+  logoutAt: string | null;
+  lastHeartbeatAt: string;
+}) {
+  const start = new Date(row.loginAt).getTime();
+  const end = new Date(row.logoutAt || row.lastHeartbeatAt).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+  return Math.max(0, end - start);
+}
+
+export type EmployeeIntelligencePerson = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  jobTitle: string | null;
+  department: string | null;
+  productScope: string;
+  /** Home application plus any ERP/CRM app seen on a real session. */
+  applications: Array<"erp" | "crm">;
+  status: "active" | "idle" | "offline";
+  /** Login time of the current valid session, when one exists. */
+  loginAt: string | null;
+  lastLoginAt: string | null;
+  lastLogoutAt: string | null;
+  lastHeartbeatAt: string | null;
+  lastActiveAt: string | null;
+  /** Open session age when the heartbeat is still valid. */
+  currentSessionMs: number | null;
+  module: string | null;
+};
+
+export function employeeIntelligence(from: string, to: string, app: MonitorApp) {
+  ensureMonitoringSchema();
+  const config = getMonitorConfig();
+  const onlineAfter = new Date(Date.now() - config.onlineMinutes * 60 * 1000).toISOString();
+  const activeAfter = new Date(Date.now() - config.idleMinutes * 60 * 1000).toISOString();
+  const db = getDb();
+  const people = db.select().from(users).where(eq(users.active, true)).all();
+  const sessions = db.select().from(workSessions).all();
+  const lastEventRows = db
+    .select({
+      employeeId: monitoringEvents.employeeId,
+      createdAt: sql<string>`max(${monitoringEvents.createdAt})`,
+    })
+    .from(monitoringEvents)
+    .groupBy(monitoringEvents.employeeId)
+    .all();
+  const lastEventAt = new Map(
+    lastEventRows
+      .filter((row) => row.employeeId)
+      .map((row) => [row.employeeId as string, row.createdAt]),
+  );
+
+  const directory = people
+    .map((person) => {
+      const mine = sessions.filter((row) => row.employeeId === person.id);
+      const open = mine
+        .filter((row) => !row.logoutAt)
+        .sort((a, b) => b.lastHeartbeatAt.localeCompare(a.lastHeartbeatAt))[0];
+      const home = person.productScope === "crm" ? "crm" : "erp";
+      if (app === "erp" || app === "crm") {
+        const seen = new Set(mine.map((row) => row.application));
+        if (home !== app && !seen.has(app) && open?.application !== app) return null;
+      }
+      const online = Boolean(open && open.lastHeartbeatAt >= onlineAfter);
+      const active = Boolean(online && open && open.lastActiveAt >= activeAfter);
+      const status: EmployeeIntelligencePerson["status"] = !online ? "offline" : active ? "active" : "idle";
+      const lastLogin = mine.reduce<string | null>(
+        (latest, row) => (!latest || row.loginAt > latest ? row.loginAt : latest),
+        null,
+      );
+      const lastLogout = mine.reduce<string | null>(
+        (latest, row) =>
+          row.logoutAt && (!latest || row.logoutAt > latest) ? row.logoutAt : latest,
+        null,
+      );
+      const latestSessionActive = mine.reduce<string | null>(
+        (latest, row) => (!latest || row.lastActiveAt > latest ? row.lastActiveAt : latest),
+        null,
+      );
+      const eventAt = lastEventAt.get(person.id) ?? null;
+      const lastActiveAt =
+        [latestSessionActive, eventAt].filter((value): value is string => Boolean(value)).sort().at(-1) ??
+        null;
+      const apps = new Set<"erp" | "crm">([home]);
+      for (const row of mine) {
+        if (row.application === "erp" || row.application === "crm") apps.add(row.application);
+      }
+      return {
+        id: person.id,
+        name: person.name,
+        email: person.email,
+        role: person.role,
+        jobTitle: person.jobTitle,
+        department: person.department,
+        productScope: person.productScope || "erp",
+        applications: [...apps],
+        status,
+        loginAt: online && open ? open.loginAt : null,
+        lastLoginAt: lastLogin,
+        lastLogoutAt: lastLogout,
+        lastHeartbeatAt: open?.lastHeartbeatAt ?? null,
+        lastActiveAt,
+        currentSessionMs:
+          online && open ? Math.max(0, Date.now() - new Date(open.loginAt).getTime()) : null,
+        module: open?.module || null,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row != null)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const rangeEvents = db
+    .select({
+      application: monitoringEvents.application,
+      employeeId: monitoringEvents.employeeId,
+      createdAt: monitoringEvents.createdAt,
+      eventType: monitoringEvents.eventType,
+    })
+    .from(monitoringEvents)
+    .where(and(gte(monitoringEvents.createdAt, from), lte(monitoringEvents.createdAt, to)))
+    .all();
+  const completedTasks = db
+    .select({
+      assigneeUserId: followUpTasks.assigneeUserId,
+      completedByUserId: followUpTasks.completedByUserId,
+      productScope: followUpTasks.productScope,
+      completedAt: followUpTasks.completedAt,
+    })
+    .from(followUpTasks)
+    .where(and(gte(followUpTasks.completedAt, from), lte(followUpTasks.completedAt, to)))
+    .all();
+
+  const eventsByApp = { erp: 0, crm: 0, other: 0 };
+  const eventsByPerson = new Map<string, number>();
+  const trendMap = new Map<string, { erp: number; crm: number }>();
+  for (const event of rangeEvents) {
+    if (event.application === "erp") eventsByApp.erp += 1;
+    else if (event.application === "crm") eventsByApp.crm += 1;
+    else eventsByApp.other += 1;
+    if (event.employeeId) {
+      eventsByPerson.set(event.employeeId, (eventsByPerson.get(event.employeeId) ?? 0) + 1);
+    }
+    const day = event.createdAt.slice(0, 10);
+    const bucket = trendMap.get(day) ?? { erp: 0, crm: 0 };
+    if (event.application === "crm") bucket.crm += 1;
+    else if (event.application === "erp") bucket.erp += 1;
+    trendMap.set(day, bucket);
+  }
+
+  const workByPerson = new Map<string, { completed: number; erp: number; crm: number }>();
+  const workByApp = { erp: 0, crm: 0 };
+  for (const task of completedTasks) {
+    const scope = task.productScope === "crm" ? "crm" : "erp";
+    workByApp[scope] += 1;
+    const personId = task.completedByUserId || task.assigneeUserId;
+    if (!personId) continue;
+    const current = workByPerson.get(personId) ?? { completed: 0, erp: 0, crm: 0 };
+    current.completed += 1;
+    current[scope] += 1;
+    workByPerson.set(personId, current);
+  }
+
+  const nameOf = new Map(directory.map((person) => [person.id, person.name]));
+  const mostActive = [...workByPerson.entries()]
+    .map(([id, work]) => ({
+      id,
+      name: nameOf.get(id) ?? "Former account",
+      completedTasks: work.completed,
+      recordedEvents: eventsByPerson.get(id) ?? 0,
+    }))
+    .filter((row) => row.completedTasks > 0)
+    .sort((a, b) => b.completedTasks - a.completedTasks || b.recordedEvents - a.recordedEvents)
+    .slice(0, 6);
+
+  const sessionMs = new Map<string, number>();
+  for (const row of sessions) {
+    if (row.loginAt < from || row.loginAt > to) continue;
+    sessionMs.set(row.employeeId, (sessionMs.get(row.employeeId) ?? 0) + sessionDurationMs(row));
+  }
+  const longestSessions = [...sessionMs.entries()]
+    .map(([id, ms]) => ({ id, name: nameOf.get(id) ?? "Former account", sessionMs: ms }))
+    .filter((row) => row.sessionMs > 0)
+    .sort((a, b) => b.sessionMs - a.sessionMs)
+    .slice(0, 6);
+
+  const quiet = directory
+    .filter((person) => (eventsByPerson.get(person.id) ?? 0) === 0 && !workByPerson.has(person.id))
+    .sort((a, b) => (a.lastActiveAt ?? "").localeCompare(b.lastActiveAt ?? ""))
+    .slice(0, 6)
+    .map((person) => ({
+      id: person.id,
+      name: person.name,
+      lastActiveAt: person.lastActiveAt,
+    }));
+
+  const span = Math.max(new Date(to).getTime() - new Date(from).getTime(), 1);
+  const prevTo = from;
+  const prevFrom = new Date(new Date(from).getTime() - span).toISOString();
+  const previousEvents = num(
+    db
+      .select({ n: sql<number>`count(*)` })
+      .from(monitoringEvents)
+      .where(and(gte(monitoringEvents.createdAt, prevFrom), lte(monitoringEvents.createdAt, prevTo)))
+      .get()?.n,
+  );
+  const recordedEvents = rangeEvents.length;
+  const eventChange =
+    previousEvents > 0 ? Math.round(((recordedEvents - previousEvents) / previousEvents) * 100) : null;
+
+  return {
+    syncedAt: new Date().toISOString(),
+    config: { onlineMinutes: config.onlineMinutes, idleMinutes: config.idleMinutes },
+    people: directory,
+    analytics: {
+      recordedEvents,
+      previousEvents,
+      eventChange,
+      eventsByApp,
+      workByApp,
+      trend: [...trendMap.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, counts]) => ({ date, ...counts })),
+      mostActive,
+      longestSessions,
+      quiet,
+      note: "Completed follow-up tasks are the work ranking. Monitoring events are logins, logouts, and page views, not a productivity score.",
+    },
+  };
 }
 
 export function listEmployees(input: { q?: string; app?: MonitorApp; status?: string }) {
