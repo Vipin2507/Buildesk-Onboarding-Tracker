@@ -65,7 +65,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (isGoogleOAuthCallback) return;
 
     if (isAdminPath) {
-      if (user.role !== "Admin") {
+      if (!user.platformOwner) {
         void navigate({ to: homePathForUser(user), replace: true });
       }
       return;
@@ -96,8 +96,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       return <>{children}</>;
     }
     if (isAdminPath) {
-      if (user.role !== "Admin") {
-        return <RedirectingScreen message="Command Center is for admins…" />;
+      if (!user.platformOwner) {
+        return <RedirectingScreen message="Command Center is for the platform owner…" />;
       }
       return <>{children}</>;
     }

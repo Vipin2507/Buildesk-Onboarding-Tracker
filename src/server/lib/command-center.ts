@@ -117,8 +117,8 @@ export function ensureMonitoringSchema() {
 
 export function requireAdmin() {
   const user = requireUser();
-  if (user.role !== "Admin") {
-    throw new ApiError(403, "Command Center is limited to Admin accounts.");
+  if (!user.platformOwner) {
+    throw new ApiError(403, "Command Center is limited to the platform owner.");
   }
   ensureMonitoringSchema();
   return user;

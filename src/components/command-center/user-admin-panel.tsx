@@ -86,8 +86,7 @@ export function UserAdminPanel() {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[13px] text-slate-500">
-          Only this owner account can add, edit, or delete users. Other Admin accounts can open
-          Command Center and cannot use this tab.
+          Only the platform owner can open Command Center and manage these accounts.
         </p>
         <Button size="sm" className="h-8 shrink-0 text-xs" onClick={() => setDraft({ ...EMPTY })}>
           Add user

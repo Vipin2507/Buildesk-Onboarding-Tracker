@@ -265,12 +265,12 @@ export function TopBar() {
                   Invite CRM user
                 </DropdownMenuItem>
               )}
-              {currentUser?.role === "Admin" && (
+              {currentUser?.platformOwner ? (
                 <DropdownMenuItem onClick={() => void navigate({ to: "/admin" })}>
                   <Shield className="mr-2 h-4 w-4" />
                   Command Center
                 </DropdownMenuItem>
-              )}
+              ) : null}
               {apkAction && apkUrl ? (
                 <>
                   <DropdownMenuSeparator />

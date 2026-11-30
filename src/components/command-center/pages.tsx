@@ -775,7 +775,7 @@ export function SettingsPage() {
   return (
     <Section
       title="Admin settings"
-      note="Monitoring values apply to every Admin. User add, edit, and delete stay with the platform owner account."
+      note="Only the platform owner can open Command Center. Monitoring values apply to signed-in users."
     >
       {owner ? (
         <div className="flex w-fit rounded-full border bg-white p-0.5 dark:bg-[#0E1C33]">
