@@ -2,7 +2,11 @@ export function renderAutomationTemplate(
   template: string,
   vars: Record<string, string | undefined>,
 ): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key]?.trim() ?? "");
+  return template.replace(/\{\{(\w+)\}\}/gi, (_, key: string) => {
+    if (Object.prototype.hasOwnProperty.call(vars, key)) return vars[key]?.trim() ?? "";
+    const match = Object.keys(vars).find((name) => name.toLowerCase() === key.toLowerCase());
+    return match ? (vars[match]?.trim() ?? "") : "";
+  });
 }
 
 export function renderAutomationSubject(

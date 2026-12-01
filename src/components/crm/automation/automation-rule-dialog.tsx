@@ -449,6 +449,7 @@ export function AutomationRuleDialog({
       const log = await testCrmAutomationRule(ruleId, {
         customerEmail: form.testEmail,
         customerPhone: form.testPhone,
+        draft: buildPayload(),
       });
       if (!log) {
         toast.error("Test failed — endpoint not found");

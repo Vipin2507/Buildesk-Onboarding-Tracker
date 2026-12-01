@@ -443,6 +443,14 @@ export function dispatchAutomationTrigger(
     if (rules.length === 0) return;
 
     const ctx = buildTicketContext(ticket);
+    const company = useCompanyStore.getState().companies.find((item) => item.id === ticket.companyId);
+    const manager = company
+      ? resolveCompanyManagerContact(
+          company,
+          useUserStore.getState().users,
+          useEmployeeStore.getState().employees,
+        )
+      : null;
     const vars: Record<string, string> = {
       customerName: ctx.customerName,
       ticketNumber: ticket.id,
@@ -451,6 +459,15 @@ export function dispatchAutomationTrigger(
       ticketUrl: ctx.ticketUrl ?? "",
       subject: ticket.title,
       title: ticket.title,
+      managerName: manager?.managerName ?? "",
+      managerPhone: manager?.managerPhone ?? "",
+      managerEmail: manager?.managerEmail ?? "",
+      supportManager1Name: manager?.supportManager1Name ?? "",
+      supportManager1Phone: manager?.supportManager1Phone ?? "",
+      supportManager1Email: manager?.supportManager1Email ?? "",
+      supportManager2Name: manager?.supportManager2Name ?? "",
+      supportManager2Phone: manager?.supportManager2Phone ?? "",
+      supportManager2Email: manager?.supportManager2Email ?? "",
     };
 
     for (const rule of rules) {
@@ -481,7 +498,7 @@ export function dispatchAutomationTrigger(
         companyId: ticket.companyId,
         templateId: rule.id,
         templateName: rule.name,
-        emailCc: rule.emailCc,
+        emailCc: renderAutomationTemplate(rule.emailCc ?? "", vars),
       });
 
       const channelLabel = rule.channel === "email" ? "Email" : "WhatsApp";
@@ -603,7 +620,7 @@ export function dispatchCompanyCreatedAutomation(company: Company): void {
         companyId: company.id,
         templateId: rule.id,
         templateName: rule.name,
-        emailCc: mergeEmailCc(ownerCc, rule.emailCc),
+        emailCc: mergeEmailCc(ownerCc, renderAutomationTemplate(rule.emailCc ?? "", vars)),
       });
 
       const channelLabel = rule.channel === "email" ? "Email" : "WhatsApp";
@@ -651,17 +668,29 @@ function buildPayloadFromRule(
 /** Send a sample notification for a rule (logged like production sends). */
 export async function testAutomationRule(
   ruleId: string,
-  overrides?: { customerEmail?: string; customerPhone?: string },
+  overrides?: {
+    customerEmail?: string;
+    customerPhone?: string;
+    /** Current dialog values, including CC that has not been saved yet. */
+    draft?: Partial<
+      Pick<AutomationRule, "name" | "channel" | "trigger" | "templateSubject" | "templateBody" | "emailCc" | "attachments">
+    >;
+  },
 ): Promise<AutomationLog | null> {
   const store = useAutomationStore.getState();
-  const rule = store.rules.find((r) => r.id === ruleId);
-  if (!rule) return null;
+  const stored = store.rules.find((r) => r.id === ruleId);
+  if (!stored) return null;
+  const rule: AutomationRule = { ...stored, ...overrides?.draft, id: stored.id };
 
   const endpoint = store.endpoints.find((e) => e.channel === rule.channel);
   if (!endpoint) return null;
 
   const payload = buildPayloadFromRule(rule, { ...overrides, test: true });
-  return sendAutomationRequest(endpoint, payload);
+  return sendAutomationRequest(endpoint, payload, {
+    templateId: rule.id,
+    templateName: rule.name,
+    emailCc: renderAutomationTemplate(rule.emailCc ?? "", AUTOMATION_SAMPLE_VARS),
+  });
 }
 
 /** Send test using the first rule for a channel, or a minimal default template. */
@@ -688,7 +717,11 @@ export async function testAutomationChannel(
   if (!endpoint) return null;
 
   const payload = buildPayloadFromRule(rule, { ...overrides, test: true });
-  return sendAutomationRequest(endpoint, payload);
+  return sendAutomationRequest(endpoint, payload, {
+    templateId: rule.id,
+    templateName: rule.name,
+    emailCc: renderAutomationTemplate(rule.emailCc ?? "", AUTOMATION_SAMPLE_VARS),
+  });
 }
 
 export function notifyAutomationResult(log: AutomationLog, label: string) {

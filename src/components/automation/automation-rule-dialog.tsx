@@ -284,15 +284,23 @@ function PreviewPanel({ form }: { form: RuleFormState }) {
     [form.templateSubject],
   );
 
-  const mergedCc = [globalCc, form.emailCc]
-    .flatMap((value) =>
-      value
-        ? value
-            .split(/[,;]/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : [],
-    )
+  const mergedCc = renderAutomationTemplate(
+    [globalCc, form.emailCc]
+      .flatMap((value) =>
+        value
+          ? value
+              .split(/[,;]/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [],
+      )
+      .filter((v, i, arr) => arr.indexOf(v) === i)
+      .join(", "),
+    AUTOMATION_SAMPLE_VARS,
+  )
+    .split(/[,;]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
     .filter((v, i, arr) => arr.indexOf(v) === i)
     .join(", ");
 
@@ -491,6 +499,7 @@ export function AutomationRuleDialog({
       const log = await testAutomationRule(ruleId, {
         customerEmail: form.testEmail,
         customerPhone: form.testPhone,
+        draft: buildPayload(),
       });
       if (!log) {
         toast.error("Test failed — endpoint not found");

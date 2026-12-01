@@ -529,17 +529,28 @@ function buildPayloadFromRule(
 /** Send a sample notification for a rule (logged like production sends). */
 export async function testCrmAutomationRule(
   ruleId: string,
-  overrides?: { customerEmail?: string; customerPhone?: string },
+  overrides?: {
+    customerEmail?: string;
+    customerPhone?: string;
+    draft?: Partial<
+      Pick<AutomationRule, "name" | "channel" | "trigger" | "templateSubject" | "templateBody" | "emailCc">
+    >;
+  },
 ): Promise<AutomationLog | null> {
   const store = useCrmAutomationStore.getState();
-  const rule = store.rules.find((r) => r.id === ruleId);
-  if (!rule) return null;
+  const stored = store.rules.find((r) => r.id === ruleId);
+  if (!stored) return null;
+  const rule: AutomationRule = { ...stored, ...overrides?.draft, id: stored.id };
 
   const endpoint = store.endpoints.find((e) => e.channel === rule.channel);
   if (!endpoint) return null;
 
   const payload = buildPayloadFromRule(rule, { ...overrides, test: true });
-  return sendCrmAutomationRequest(endpoint, payload);
+  return sendCrmAutomationRequest(endpoint, payload, {
+    templateId: rule.id,
+    templateName: rule.name,
+    emailCc: renderAutomationTemplate(rule.emailCc ?? "", CRM_AUTOMATION_SAMPLE_VARS),
+  });
 }
 
 /** Send test using the first rule for a channel, or a minimal default template. */
@@ -566,7 +577,11 @@ export async function testCrmAutomationChannel(
   if (!endpoint) return null;
 
   const payload = buildPayloadFromRule(rule, { ...overrides, test: true });
-  return sendCrmAutomationRequest(endpoint, payload);
+  return sendCrmAutomationRequest(endpoint, payload, {
+    templateId: rule.id,
+    templateName: rule.name,
+    emailCc: renderAutomationTemplate(rule.emailCc ?? "", CRM_AUTOMATION_SAMPLE_VARS),
+  });
 }
 
 export function notifyCrmAutomationResult(log: AutomationLog, label: string) {
