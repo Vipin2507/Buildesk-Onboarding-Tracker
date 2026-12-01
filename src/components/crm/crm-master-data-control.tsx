@@ -206,7 +206,7 @@ export function CrmMasterDataControl() {
         title="Edit CRM account"
         submitLabel="Save changes"
         onSubmit={onSubmit}
-        contentClassName="max-w-3xl"
+        contentClassName="sm:max-w-3xl"
       >
         <CrmAccountFormFields
           form={form}

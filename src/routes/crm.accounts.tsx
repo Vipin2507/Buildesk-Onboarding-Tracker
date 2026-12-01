@@ -1716,7 +1716,7 @@ function CrmAccountsPage() {
         title={editing ? "Edit CRM account" : "Add CRM account"}
         submitLabel={editing ? "Save changes" : "Create account"}
         onSubmit={onSubmit}
-        contentClassName="max-w-3xl"
+        contentClassName="sm:max-w-3xl"
       >
         <CrmAccountFormFields
           form={form}

@@ -607,7 +607,7 @@ function DashboardTab({
         title="Edit account details"
         submitLabel="Save changes"
         onSubmit={saveAccount}
-        contentClassName="max-w-3xl"
+        contentClassName="sm:max-w-3xl"
       >
         <CrmAccountFormFields
           form={form}

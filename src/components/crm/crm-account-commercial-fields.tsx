@@ -44,7 +44,7 @@ function FieldError({ message }: { message?: string }) {
 
 function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
   return (
-    <label className="text-[11px] font-medium text-muted-foreground">
+    <label className="block min-h-8 text-[11px] font-medium leading-4 text-muted-foreground">
       {children}
       {required ? <span className="text-destructive"> *</span> : null}
     </label>
@@ -158,8 +158,8 @@ export function CrmAccountCommercialFields({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0">
         <div>
           <Label required>Users purchased</Label>
           <input
@@ -280,9 +280,9 @@ export function CrmAccountCommercialFields({
         </div>
       </div>
 
-      <div className="rounded-lg border border-dashed bg-muted/10 p-3">
-        <div className="mb-2 text-xs font-semibold">Installment plan</div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="rounded-lg border border-dashed bg-muted/10 p-4">
+        <div className="mb-3 text-xs font-semibold">Installment plan</div>
+        <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0">
           <div>
             <Label>No. of installments</Label>
             <input
@@ -404,7 +404,7 @@ export function CrmAccountCommercialFields({
         )}
       </div>
 
-      <div className="rounded-lg border border-dashed border-violet-500/30 bg-violet-500/5 p-3">
+      <div className="rounded-lg border border-dashed border-violet-500/30 bg-violet-500/5 p-4">
         <div className="mb-1 flex items-center justify-between gap-2">
           <div className="text-xs font-semibold">Renewal installments</div>
           {allowRenewalInstallments ? (

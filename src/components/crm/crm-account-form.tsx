@@ -265,7 +265,7 @@ function Section({
 
 function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
   return (
-    <label className="text-[11px] font-medium text-muted-foreground">
+    <label className="block min-h-8 text-[11px] font-medium leading-4 text-muted-foreground">
       {children}
       {required ? <span className="text-destructive"> *</span> : null}
     </label>
@@ -313,9 +313,9 @@ export function CrmAccountFormFields({
   }, [users, salesManagerName, supportManager1, supportManager2]);
 
   return (
-    <div className="grid gap-3.5">
+    <div className="grid gap-5">
       <Section title="Account">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0">
           <div className="sm:col-span-2">
             <Label required>Account name</Label>
             <input
@@ -377,8 +377,8 @@ export function CrmAccountFormFields({
       </Section>
 
       <Section title="Owner">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="sm:col-span-3 md:col-span-1">
+        <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0">
+          <div>
             <Label required>Owner name</Label>
             <input
               {...form.register("ownerName")}
@@ -408,7 +408,7 @@ export function CrmAccountFormFields({
       </Section>
 
       <Section title="Point of contact">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0">
           <div>
             <Label required>POC name</Label>
             <input {...form.register("pocName")} className={fieldClass(!!errors.pocName)} />
@@ -436,7 +436,7 @@ export function CrmAccountFormFields({
       </Section>
 
       <Section title="Internal team">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2 [&>*]:min-w-0">
           <div>
             <Label required>Sales manager</Label>
             <select
