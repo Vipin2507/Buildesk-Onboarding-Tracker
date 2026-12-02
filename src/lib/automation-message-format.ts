@@ -40,6 +40,7 @@ function formatInline(line: string): string {
 
 /**
  * Email body for n8n. WhatsApp markers become HTML, and bullet lines become a list.
+ * A single line break stays on the next line. A blank line is the only extra gap.
  * The string n8n already sends (`message` / `messageBody`) must be this HTML,
  * otherwise the mailbox shows *bold* and _italic_ literally.
  */
@@ -47,29 +48,53 @@ export function automationMessageToEmailHtml(body: string): string {
   const lines = body.replace(/\r\n/g, "\n").split("\n");
   const blocks: string[] = [];
   let list: string[] = [];
+  let text: string[] = [];
+  const flushText = () => {
+    if (text.length === 0) return;
+    blocks.push(`<div style="margin:0;line-height:1.4;">${text.join("<br>\n")}</div>`);
+    text = [];
+  };
   const flushList = () => {
     if (list.length === 0) return;
     blocks.push(
-      `<ul style="margin:0 0 14px;padding-left:1.25em;">${list.join("")}</ul>`,
+      `<ul style="margin:2px 0;padding:0 0 0 1.15em;">${list.join("")}</ul>`,
     );
     list = [];
+  };
+  let pendingGap = false;
+  const openGap = () => {
+    if (blocks.length === 0 && text.length === 0 && list.length === 0) return;
+    pendingGap = true;
+  };
+  const takeGap = () => {
+    if (!pendingGap) return;
+    pendingGap = false;
+    blocks.push('<div style="height:8px;line-height:8px;font-size:0;">&nbsp;</div>');
   };
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) {
+      flushText();
       flushList();
+      openGap();
       continue;
     }
     const bullet = /^(?:•|–|-)\s+(.+)$/.exec(line);
     if (bullet) {
-      list.push(`<li style="margin:0 0 4px;">${formatInline(bullet[1] ?? "")}</li>`);
+      flushText();
+      if (list.length === 0) takeGap();
+      list.push(
+        `<li style="margin:0;padding:0;line-height:1.35;">${formatInline(bullet[1] ?? "")}</li>`,
+      );
       continue;
     }
     flushList();
-    blocks.push(`<p style="margin:0 0 12px;">${formatInline(line)}</p>`);
+    if (text.length === 0) takeGap();
+    text.push(formatInline(line));
   }
   flushList();
-  return `<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#1f2937;">${blocks.join("\n")}</div>`;
+  flushText();
+  return `<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.4;color:#1f2937;">${blocks.join("\n")}</div>`;
 }
 
 export const AUTOMATION_FORMAT_HINT =
