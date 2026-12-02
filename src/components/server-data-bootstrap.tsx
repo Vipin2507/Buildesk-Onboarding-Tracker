@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AppLoadingScreen } from "@/components/app-loading-screen";
+import { mergeMissingChecklistSections } from "@/data/master-seed";
+import type { MasterChecklistItemDef } from "@/types";
 
 import {
   getIntegrationsBundle,
@@ -729,7 +731,11 @@ export function ServerDataBootstrap({ children }: { children: ReactNode }) {
         });
 
         if (master && typeof master === "object" && Object.keys(master).length) {
-          useMasterStore.setState((s) => ({ ...s, ...master }));
+          const record = master as { checklistItems?: MasterChecklistItemDef[] };
+          const next = Array.isArray(record.checklistItems)
+            ? { ...record, checklistItems: mergeMissingChecklistSections(record.checklistItems) }
+            : record;
+          useMasterStore.setState((s) => ({ ...s, ...next }));
         } else if (isAdminRoleKey(user.role)) {
           const { flushMasterConfigPersistence } = await import("@/lib/config-persistence");
           flushMasterConfigPersistence();

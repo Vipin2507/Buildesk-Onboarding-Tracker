@@ -41,9 +41,16 @@ import {
   useOnboardingStore,
   useActivityStore,
   useActiveUsers,
+  useMasterStore,
   calcProjectProgress,
 } from "@/stores";
 import { ONBOARDING_STEPS, ONBOARDING_SECTIONS } from "@/data/constants";
+import {
+  isPostSalesChecklistSection,
+  MODULE_CHECKLIST_KEYS,
+  postSalesLabelsFromCatalog,
+} from "@/data/module-checklists";
+import { ModuleProjectChecklist } from "@/components/module-project-checklist";
 import { formatRelativeTime } from "@/types/common";
 import type { ChecklistPhase } from "@/types";
 import {
@@ -92,6 +99,7 @@ const searchSchema = z.object({
     .or(z.literal("progress").transform(() => "onboarding" as const))
     .optional()
     .default("onboarding"),
+  module: z.enum(MODULE_CHECKLIST_KEYS).optional(),
 });
 
 export const Route = createFileRoute("/projects/$projectId")({
@@ -101,19 +109,29 @@ export const Route = createFileRoute("/projects/$projectId")({
 
 function ProjectDetailPage() {
   const { projectId } = Route.useParams();
-  const { tab } = Route.useSearch();
+  const { tab, module: checklistModule } = Route.useSearch();
   const navigate = useNavigate({ from: "/projects/$projectId" });
   const loading = useDetailLoading();
 
   const project = useProjectStore((s) => s.projects.find((p) => p.id === projectId));
   const company = useCompanyStore((s) => s.companies.find((c) => c.id === project?.companyId));
   const allChecklist = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
+  const postSalesLabels = useMemo(
+    () => postSalesLabelsFromCatalog(masterChecklist),
+    [masterChecklist],
+  );
   const allCharges = useOnboardingStore((s) => s.otherCharges);
   const allActivities = useActivityStore((s) => s.activities);
   const users = useActiveUsers();
   const checklist = useMemo(
-    () => allChecklist.filter((i) => i.projectId === projectId),
-    [allChecklist, projectId],
+    () =>
+      allChecklist.filter((i) => {
+        if (i.projectId !== projectId) return false;
+        if (!postSalesLabels) return isPostSalesChecklistSection(i.section);
+        return postSalesLabels.get(i.section)?.includes(i.label) ?? false;
+      }),
+    [allChecklist, projectId, postSalesLabels],
   );
   const progress = useMemo(
     () => calcProjectProgress(projectId, allChecklist),
@@ -135,9 +153,15 @@ function ProjectDetailPage() {
   const goLive = useProjectStore((s) => s.goLive);
   const completeProject = useProjectStore((s) => s.completeProject);
 
+  const checklistSignature = useMemo(() => {
+    if (!postSalesLabels) return "";
+    return [...postSalesLabels.entries()]
+      .map(([section, labels]) => `${section}:${labels.join("|")}`)
+      .join(";");
+  }, [postSalesLabels]);
   useEffect(() => {
     initChecklistForProject(projectId);
-  }, [projectId, initChecklistForProject]);
+  }, [projectId, initChecklistForProject, checklistSignature]);
   const updateProject = useProjectStore((s) => s.updateProject);
   const activities = useMemo(
     () =>
@@ -154,7 +178,7 @@ function ProjectDetailPage() {
   const deleteOtherCharge = useOnboardingStore((s) => s.deleteOtherCharge);
 
   const [currentStep, setCurrentStep] = useState(project?.currentStep ?? 0);
-  const [section, setSection] = useState<OnboardingSectionKey>(() =>
+  const [section, setSection] = useState<string>(() =>
     sectionForStep(project?.currentStep ?? 0),
   );
   const [goLiveAnim, setGoLiveAnim] = useState(false);
@@ -180,8 +204,9 @@ function ProjectDetailPage() {
     updateProject(projectId, { currentStep: next });
   }
 
-  function goToSection(sectionKey: OnboardingSectionKey) {
+  function goToSection(sectionKey: string) {
     setSection(sectionKey);
+    if (!(sectionKey in SECTION_TO_STEP)) return;
     const next = stepForSection(sectionKey);
     setCurrentStep(next);
     updateProject(projectId, { currentStep: next });
@@ -195,11 +220,30 @@ function ProjectDetailPage() {
     return map;
   }, [checklist]);
 
-  const visibleSections = ONBOARDING_SECTIONS.filter(
-    (s) => s.key !== "vendor" || (sectionItems.vendor?.length ?? 0) > 0,
-  );
+  const visibleSections = useMemo(() => {
+    const known = ONBOARDING_SECTIONS.filter((s) => s.key !== "vendor");
+    if (!postSalesLabels) return known;
+    const activeKnown = known
+      .filter((s) => postSalesLabels.has(s.key))
+      .map((s) => ({
+        key: s.key,
+        label:
+          masterChecklist.find((item) => item.sectionKey === s.key && item.enabled)?.sectionLabel ||
+          s.label,
+      }));
+    const extras = [...postSalesLabels.keys()]
+      .filter((key) => !known.some((s) => s.key === key))
+      .map((key) => ({
+        key,
+        label: masterChecklist.find((item) => item.sectionKey === key)?.sectionLabel || key,
+      }));
+    return [...activeKnown, ...extras];
+  }, [postSalesLabels, masterChecklist]);
 
   if (loading) return <DetailPageSkeleton />;
+  if (checklistModule) {
+    return <ModuleProjectChecklist projectId={projectId} moduleKey={checklistModule} />;
+  }
   if (!project) {
     return <EntityNotFound entity="Project" listPath="/companies" listLabel="Companies" />;
   }

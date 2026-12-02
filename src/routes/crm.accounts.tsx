@@ -195,7 +195,6 @@ const STATUS_CHIPS = [
   { id: "all", label: "All", status: null as CrmAccount["status"] | null },
   { id: "onboarding", label: "Onboarding", status: "onboarding" as const },
   { id: "live", label: "Live", status: "live" as const },
-  { id: "active", label: "Active", status: "active" as const },
   { id: "suspended", label: "Suspended", status: "suspended" as const },
   { id: "suspend_and_close", label: "Suspend and Close", status: "suspend_and_close" as const },
   { id: "inactive", label: "Inactive", status: "inactive" as const },
@@ -219,7 +218,6 @@ function filterPillTone(id: AccountFilterPillId): AccountFilterTone {
   if (id === "onboarding") return "warning";
   if (id === "live") return "success";
   if (id === "critical" || id === "suspend_and_close") return "danger";
-  if (id === "active") return "info";
   if (id === "suspended") return "warning";
   return "muted";
 }

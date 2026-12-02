@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { createCompanyModules } from "@/data/module-catalog";
-import { ensureVendorChecklistForCompany } from "@/server/lib/checklist-template";
+import { ensureModuleChecklistsForCompany } from "@/server/lib/checklist-template";
 import { isCrmAccountCompanyStub } from "@/lib/design-ticket-portal";
 import { requireActiveUserId, requirePermission } from "@/server/auth/permissions";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
@@ -114,9 +114,7 @@ function upsertCompanyModules(companyId: string, modules: ModuleUpsertRow[], now
       .run();
   }
 
-  if (modules.some((module) => module.moduleKey === "vendor-management" && module.optedIn)) {
-    ensureVendorChecklistForCompany(companyId);
-  }
+  ensureModuleChecklistsForCompany(companyId);
 }
 
 export const listCompanies = createServerFn({ method: "GET" }).handler(async () => {

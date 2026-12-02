@@ -1,85 +1,141 @@
 import { and, eq } from "drizzle-orm";
 
-import { CHECKLIST_TEMPLATE, VENDOR_CHECKLIST_LABELS } from "@/data/constants";
+import { CHECKLIST_TEMPLATE } from "@/data/constants";
+import {
+  MODULE_CHECKLISTS,
+  moduleChecklistLabels,
+  moduleOwnedSectionKeys,
+  postSalesLabelsFromCatalog,
+  resolveModuleChecklist,
+  type MasterChecklistCatalogItem,
+  type ModuleChecklistKey,
+} from "@/data/module-checklists";
 import { newId, nowIso } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import * as t from "@/server/db/schema";
 
-/** Insert any missing vendor checklist rows once the module is opted in. */
-export function ensureVendorChecklistForCompany(companyId: string) {
-  const db = getDb();
-  const vendor = db
-    .select()
-    .from(t.companyModules)
-    .where(
-      and(
-        eq(t.companyModules.companyId, companyId),
-        eq(t.companyModules.moduleKey, "vendor-management"),
-        eq(t.companyModules.optedIn, true),
-      ),
-    )
-    .get();
-  if (!vendor) return;
-  const companyProjects = db
-    .select()
-    .from(t.projects)
-    .where(eq(t.projects.companyId, companyId))
-    .all();
-  const now = nowIso();
-  for (const project of companyProjects) {
-    const existing = new Set(
-      db
-        .select({ label: t.onboardingChecklistItems.label })
-        .from(t.onboardingChecklistItems)
-        .where(
-          and(
-            eq(t.onboardingChecklistItems.projectId, project.id),
-            eq(t.onboardingChecklistItems.section, "vendor"),
-          ),
-        )
-        .all()
-        .map((row) => row.label),
-    );
-    for (const label of VENDOR_CHECKLIST_LABELS) {
-      if (existing.has(label)) continue;
-      db.insert(t.onboardingChecklistItems)
-        .values({
-          id: newId(),
-          projectId: project.id,
-          section: "vendor",
-          label,
-          collected: false,
-          uploaded: false,
-          live: false,
-          notApplicable: false,
-          remarks: "",
-          assigneeUserId: null,
-          dueDate: null,
-          source: "default",
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-    }
+function readMasterChecklist(): MasterChecklistCatalogItem[] | null {
+  try {
+    const row = getDb().select().from(t.appConfig).where(eq(t.appConfig.key, "master")).get();
+    if (!row?.valueJson) return null;
+    const parsed = JSON.parse(row.valueJson) as { checklistItems?: unknown };
+    if (!Array.isArray(parsed.checklistItems)) return null;
+    return parsed.checklistItems.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as Record<string, unknown>;
+      if (typeof row.sectionKey !== "string" || typeof row.label !== "string") return [];
+      return [
+        {
+          sectionKey: row.sectionKey,
+          sectionLabel: typeof row.sectionLabel === "string" ? row.sectionLabel : row.sectionKey,
+          label: row.label,
+          enabled: row.enabled !== false,
+          order: typeof row.order === "number" ? row.order : 0,
+        },
+      ];
+    });
+  } catch {
+    return null;
   }
 }
 
-export function checklistTemplateForProject(projectId: string): Record<string, readonly string[]> {
+/** Post Sales rows the project walkthrough owns. Module sections are left alone. */
+export function isPostSalesTemplateSection(section: string) {
+  return !moduleOwnedSectionKeys().has(section);
+}
+
+/** Post Sales template only. Module checklists are inserted separately. Masters catalog wins. */
+export function checklistTemplateForProject(_projectId: string): Record<string, readonly string[]> {
+  const catalog = readMasterChecklist();
+  if (!catalog) return { ...CHECKLIST_TEMPLATE };
+  const labels = postSalesLabelsFromCatalog(catalog);
+  if (!labels) return { ...CHECKLIST_TEMPLATE };
+  return Object.fromEntries(labels);
+}
+
+function moduleLabelsFor(moduleKey: ModuleChecklistKey): readonly string[] {
+  const catalog = readMasterChecklist();
+  const resolved = catalog ? resolveModuleChecklist(moduleKey, catalog) : null;
+  if (resolved) return moduleChecklistLabels(resolved);
+  return moduleChecklistLabels(MODULE_CHECKLISTS[moduleKey]);
+}
+
+function insertMissingChecklistLabels(projectId: string, section: string, labels: readonly string[]) {
+  const db = getDb();
+  const existing = new Set(
+    db
+      .select({ label: t.onboardingChecklistItems.label })
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.projectId, projectId),
+          eq(t.onboardingChecklistItems.section, section),
+        ),
+      )
+      .all()
+      .map((row) => row.label),
+  );
+  const now = nowIso();
+  for (const label of labels) {
+    if (existing.has(label)) continue;
+    db.insert(t.onboardingChecklistItems)
+      .values({
+        id: newId(),
+        projectId,
+        section,
+        label,
+        collected: false,
+        uploaded: false,
+        live: false,
+        notApplicable: false,
+        remarks: "",
+        assigneeUserId: null,
+        dueDate: null,
+        source: "default",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    existing.add(label);
+  }
+}
+
+/** Add this module's checklist onto every project of the company. Does not touch Post Sales rows. */
+export function ensureModuleChecklistForCompany(companyId: string, moduleKey: ModuleChecklistKey) {
+  const definition = MODULE_CHECKLISTS[moduleKey];
+  const db = getDb();
+  const projects = db.select().from(t.projects).where(eq(t.projects.companyId, companyId)).all();
+  const labels = moduleLabelsFor(moduleKey);
+  for (const project of projects) {
+    insertMissingChecklistLabels(project.id, definition.section, labels);
+  }
+}
+
+/** Seed every opted-in module checklist for one project. */
+export function ensureOptedModuleChecklistsForProject(projectId: string) {
   const db = getDb();
   const project = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
-  const template: Record<string, readonly string[]> = { ...CHECKLIST_TEMPLATE };
-  if (!project) return template;
-  const vendor = db
-    .select()
+  if (!project) return;
+  const opted = db
+    .select({ moduleKey: t.companyModules.moduleKey })
     .from(t.companyModules)
     .where(
-      and(
-        eq(t.companyModules.companyId, project.companyId),
-        eq(t.companyModules.moduleKey, "vendor-management"),
-        eq(t.companyModules.optedIn, true),
-      ),
+      and(eq(t.companyModules.companyId, project.companyId), eq(t.companyModules.optedIn, true)),
     )
-    .get();
-  if (vendor) template.vendor = VENDOR_CHECKLIST_LABELS;
-  return template;
+    .all();
+  for (const row of opted) {
+    if (!(row.moduleKey in MODULE_CHECKLISTS)) continue;
+    const moduleKey = row.moduleKey as ModuleChecklistKey;
+    const definition = MODULE_CHECKLISTS[moduleKey];
+    insertMissingChecklistLabels(projectId, definition.section, moduleLabelsFor(moduleKey));
+  }
+}
+
+/** Seed every opted-in module checklist across the company's projects. */
+export function ensureModuleChecklistsForCompany(companyId: string) {
+  const db = getDb();
+  const projects = db.select().from(t.projects).where(eq(t.projects.companyId, companyId)).all();
+  for (const project of projects) {
+    ensureOptedModuleChecklistsForProject(project.id);
+  }
 }

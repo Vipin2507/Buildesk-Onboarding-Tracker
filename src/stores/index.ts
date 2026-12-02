@@ -65,6 +65,7 @@ export {
   useModuleProgress,
   useCompanyModulesWithProgress,
   useCompanyChecklistProjectsForCompany,
+  useModuleChecklistProjectsForCompany,
   usePostSalesProjectsForCompany,
   companyIsLive,
   getCompanyOverallProgress,

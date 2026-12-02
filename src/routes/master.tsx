@@ -40,6 +40,7 @@ import {
 } from "@/stores";
 import type {
   FieldValueType,
+  MasterChecklistItemDef,
   MasterFieldDef,
   MasterInventoryCategory,
   MasterInventoryItem,
@@ -50,6 +51,7 @@ import type {
   MasterWorkflowStepDef,
 } from "@/types";
 import { MASTER_INVENTORY_CATEGORIES } from "@/types/master";
+import { moduleOwnedSectionKeys } from "@/data/module-checklists";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 
@@ -1241,63 +1243,266 @@ function WorkflowPanel() {
   );
 }
 
+const CHECKLIST_MODULES: Array<{ id: string; label: string; sectionKey?: string }> = [
+  { id: "post-sales", label: "Post Sales" },
+  { id: "vendor-management", label: "Vendor Management", sectionKey: "vendor" },
+  { id: "labor-management", label: "Labor Management", sectionKey: "labor" },
+  { id: "construction-management", label: "Construction Management", sectionKey: "construction" },
+  { id: "customer-app", label: "Customer App", sectionKey: "customer-app" },
+  { id: "project-management", label: "Project Management", sectionKey: "project-management" },
+];
+
+function checklistModuleId(sectionKey: string) {
+  return CHECKLIST_MODULES.find((module) => module.sectionKey === sectionKey)?.id ?? "post-sales";
+}
+
+function sectionKeyForNewStep(moduleId: string, stepLabel: string) {
+  const module = CHECKLIST_MODULES.find((entry) => entry.id === moduleId);
+  if (module?.sectionKey) return module.sectionKey;
+  const slug = stepLabel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const key = slug || "step";
+  return moduleOwnedSectionKeys().has(key) ? `ps-${key}` : key;
+}
+
+function persistChecklistCatalog() {
+  void import("@/lib/config-persistence").then((m) => m.flushMasterConfigPersistence());
+}
+
 function ChecklistPanel() {
   const items = useMasterStore((s) => s.checklistItems);
   const addChecklistItem = useMasterStore((s) => s.addChecklistItem);
   const updateChecklistItem = useMasterStore((s) => s.updateChecklistItem);
   const deleteChecklistItem = useMasterStore((s) => s.deleteChecklistItem);
-  const sections = useMemo(() => {
-    const map = new Map<string, typeof items>();
-    for (const item of [...items].sort((a, b) => a.order - b.order)) {
-      const list = map.get(item.sectionKey) ?? [];
-      list.push(item);
-      map.set(item.sectionKey, list);
-    }
-    return Array.from(map.entries());
-  }, [items]);
+  const owned = moduleOwnedSectionKeys();
+  const modules = useMemo(() => {
+    return CHECKLIST_MODULES.map((module) => {
+      const rows = items
+        .filter((item) =>
+          module.sectionKey ? item.sectionKey === module.sectionKey : !owned.has(item.sectionKey),
+        )
+        .slice()
+        .sort((a, b) => a.order - b.order);
+      const steps = new Map<string, { sectionKey: string; sectionLabel: string; items: MasterChecklistItemDef[] }>();
+      for (const item of rows) {
+        const id = `${item.sectionKey}::${item.sectionLabel}`;
+        const step = steps.get(id) ?? {
+          sectionKey: item.sectionKey,
+          sectionLabel: item.sectionLabel,
+          items: [],
+        };
+        step.items.push(item);
+        steps.set(id, step);
+      }
+      return { ...module, steps: [...steps.values()] };
+    });
+  }, [items, owned]);
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({ sectionKey: "project", sectionLabel: "Project Information", label: "" });
+  const [form, setForm] = useState({
+    mode: "item" as "item" | "step" | "edit" | "rename",
+    id: "",
+    moduleId: "vendor-management",
+    sectionKey: "vendor",
+    sectionLabel: "Data uploading",
+    label: "",
+  });
+
+  function openAddItem(moduleId: string, sectionKey: string, sectionLabel: string) {
+    setForm({ mode: "item", id: "", moduleId, sectionKey, sectionLabel, label: "" });
+    setModalOpen(true);
+  }
+
+  function openAddStep(moduleId: string) {
+    const module = CHECKLIST_MODULES.find((entry) => entry.id === moduleId);
+    setForm({
+      mode: "step",
+      id: "",
+      moduleId,
+      sectionKey: module?.sectionKey ?? "",
+      sectionLabel: "",
+      label: "",
+    });
+    setModalOpen(true);
+  }
+
+  function openEdit(item: MasterChecklistItemDef) {
+    setForm({
+      mode: "edit",
+      id: item.id,
+      moduleId: checklistModuleId(item.sectionKey),
+      sectionKey: item.sectionKey,
+      sectionLabel: item.sectionLabel,
+      label: item.label,
+    });
+    setModalOpen(true);
+  }
+
+  function openRename(sectionKey: string, sectionLabel: string) {
+    setForm({
+      mode: "rename",
+      id: "",
+      moduleId: checklistModuleId(sectionKey),
+      sectionKey,
+      sectionLabel,
+      label: sectionLabel,
+    });
+    setModalOpen(true);
+  }
+
+  function save() {
+    if (form.mode === "rename") {
+      const next = form.label.trim();
+      if (!next) return toast.error("Step name required");
+      for (const item of items) {
+        if (item.sectionKey === form.sectionKey && item.sectionLabel === form.sectionLabel) {
+          updateChecklistItem(item.id, { sectionLabel: next });
+        }
+      }
+      persistChecklistCatalog();
+      setModalOpen(false);
+      toast.success("Step renamed");
+      return;
+    }
+    if (!form.label.trim()) return toast.error("Checklist line required");
+    if (form.mode === "step" && !form.sectionLabel.trim()) return toast.error("Step name required");
+    if (form.mode === "edit") {
+      updateChecklistItem(form.id, { label: form.label.trim(), sectionLabel: form.sectionLabel });
+      persistChecklistCatalog();
+      setModalOpen(false);
+      toast.success("Checklist line updated");
+      return;
+    }
+    const sectionLabel = (form.mode === "step" ? form.sectionLabel : form.sectionLabel).trim();
+    const sectionKey =
+      form.mode === "step" ? sectionKeyForNewStep(form.moduleId, sectionLabel) : form.sectionKey;
+    addChecklistItem({
+      sectionKey,
+      sectionLabel,
+      label: form.label.trim(),
+      enabled: true,
+      order: items.length + 1,
+    });
+    persistChecklistCatalog();
+    setModalOpen(false);
+    toast.success(form.mode === "step" ? "Step added" : "Checklist line added");
+  }
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-4">
       <SectionHead
-        title="Onboarding Checklist Catalog"
-        description="Master checklist items copied into each onboarding project."
-        action={<Button size="sm" className="h-7 gap-1 px-2.5 text-xs" onClick={() => setModalOpen(true)}><Plus className="h-3.5 w-3.5" /> Add Item</Button>}
+        title="Checklist catalog"
+        description="These steps are the live checklists. Labor and Construction start as a copy of Vendor. Add, rename, or turn off a line here and the project checklist follows it."
       />
-      {sections.map(([key, list]) => (
-        <div key={key} className="card-soft p-3">
-          <h4 className="mb-2 text-xs font-semibold">{list[0]?.sectionLabel ?? key}</h4>
-          <ul className="space-y-2">
-            {list.map((item) => (
-              <li key={item.id} className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5 text-xs">
-                <span className="flex-1">{item.label}</span>
-                <Pill tone={item.enabled ? "success" : "muted"}>{item.enabled ? "On" : "Off"}</Pill>
-                <MasterToggle enabled={item.enabled} onClick={() => updateChecklistItem(item.id, { enabled: !item.enabled })} />
-                <MasterIconButton label="Remove item" destructive onClick={() => { deleteChecklistItem(item.id); toast.success("Removed"); }}><Trash2 /></MasterIconButton>
-              </li>
-            ))}
-          </ul>
+      {modules.map((module) => (
+        <div key={module.id} className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">{module.label}</h3>
+            <Button size="sm" variant="outline" className="h-7 gap-1 px-2.5 text-xs" onClick={() => openAddStep(module.id)}>
+              <Plus className="h-3.5 w-3.5" /> Add step
+            </Button>
+          </div>
+          {module.steps.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No steps yet.</p>
+          ) : (
+            module.steps.map((step) => (
+              <div key={`${step.sectionKey}-${step.sectionLabel}`} className="card-soft p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold">{step.sectionLabel}</h4>
+                  <div className="flex items-center gap-0.5">
+                    <MasterIconButton label="Rename step" onClick={() => openRename(step.sectionKey, step.sectionLabel)}>
+                      <Pencil />
+                    </MasterIconButton>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => openAddItem(module.id, step.sectionKey, step.sectionLabel)}
+                    >
+                      Add line
+                    </Button>
+                  </div>
+                </div>
+                <ul className="space-y-2">
+                  {step.items.map((item) => (
+                    <li key={item.id} className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5 text-xs">
+                      <span className="flex-1">{item.label}</span>
+                      <Pill tone={item.enabled ? "success" : "muted"}>{item.enabled ? "On" : "Off"}</Pill>
+                      <MasterToggle
+                        enabled={item.enabled}
+                        onClick={() => {
+                          updateChecklistItem(item.id, { enabled: !item.enabled });
+                          persistChecklistCatalog();
+                        }}
+                      />
+                      <MasterIconButton label="Edit line" onClick={() => openEdit(item)}>
+                        <Pencil />
+                      </MasterIconButton>
+                      <MasterIconButton
+                        label="Remove line"
+                        destructive
+                        onClick={() => {
+                          deleteChecklistItem(item.id);
+                          persistChecklistCatalog();
+                          toast.success("Removed");
+                        }}
+                      >
+                        <Trash2 />
+                      </MasterIconButton>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
         </div>
       ))}
 
-      <EntityFormModal open={modalOpen} onOpenChange={setModalOpen} title="Add Checklist Item" onSubmit={() => {
-        if (!form.label.trim()) return toast.error("Label required");
-        addChecklistItem({
-          sectionKey: form.sectionKey,
-          sectionLabel: form.sectionLabel,
-          label: form.label.trim(),
-          enabled: true,
-          order: items.length + 1,
-        });
-        setModalOpen(false);
-        setForm({ sectionKey: "project", sectionLabel: "Project Information", label: "" });
-        toast.success("Checklist item added");
-      }}>
+      <EntityFormModal
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        title={
+          form.mode === "rename" ? "Rename step" : form.mode === "edit" ? "Edit checklist line" : form.mode === "step" ? "Add step" : "Add checklist line"
+        }
+        onSubmit={save}
+      >
         <div className="grid gap-3">
-          <label className="text-xs font-medium">Section key<input value={form.sectionKey} onChange={(e) => setForm((f) => ({ ...f, sectionKey: e.target.value }))} className="mt-1 h-8 w-full rounded-md border px-2.5 text-xs" /></label>
-          <label className="text-xs font-medium">Section label<input value={form.sectionLabel} onChange={(e) => setForm((f) => ({ ...f, sectionLabel: e.target.value }))} className="mt-1 h-8 w-full rounded-md border px-2.5 text-xs" /></label>
-          <label className="text-xs font-medium">Item label<input value={form.label} onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} className="mt-1 h-8 w-full rounded-md border px-2.5 text-xs" /></label>
+          {form.mode === "rename" ? (
+            <label className="text-xs font-medium">
+              Step name
+              <input
+                value={form.label}
+                onChange={(e) => setForm((current) => ({ ...current, label: e.target.value }))}
+                className="mt-1 h-8 w-full rounded-md border px-2.5 text-xs"
+              />
+            </label>
+          ) : (
+            <>
+              {form.mode === "step" ? (
+                <label className="text-xs font-medium">
+                  Step name
+                  <input
+                    value={form.sectionLabel}
+                    onChange={(e) => setForm((current) => ({ ...current, sectionLabel: e.target.value }))}
+                    className="mt-1 h-8 w-full rounded-md border px-2.5 text-xs"
+                    placeholder="Data uploading"
+                  />
+                </label>
+              ) : (
+                <p className="text-xs text-muted-foreground">Step: {form.sectionLabel}</p>
+              )}
+              <label className="text-xs font-medium">
+                Checklist line
+                <input
+                  value={form.label}
+                  onChange={(e) => setForm((current) => ({ ...current, label: e.target.value }))}
+                  className="mt-1 h-8 w-full rounded-md border px-2.5 text-xs"
+                  placeholder="Supplier list received"
+                />
+              </label>
+            </>
+          )}
         </div>
       </EntityFormModal>
     </div>

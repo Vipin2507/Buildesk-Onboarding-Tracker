@@ -2,11 +2,13 @@ import { useMemo } from "react";
 import { MODULE_CATALOG, normalizeCompanyModules } from "@/data/module-catalog";
 import type { ModuleKey } from "@/types";
 import { calcChecklistProgress, isChecklistItemComplete } from "@/lib/checklist";
+import { isCompanyModulesAllLive } from "@/lib/module-progress";
 import {
-  calcManualGroupProgress,
-  isCompanyModulesAllLive,
-  MODULE_MILESTONE_GROUPS,
-} from "@/lib/module-progress";
+  isPostSalesChecklistSection,
+  postSalesLabelsFromCatalog,
+  resolveModuleChecklist,
+} from "@/data/module-checklists";
+import { useMasterStore } from "./useMasterStore";
 import { useActivityStore } from "./useActivityStore";
 import { useCompanyStore } from "./useCompanyStore";
 import { useOnboardingStore } from "./useOnboardingStore";
@@ -31,7 +33,14 @@ function calcOnboardingProjectProgress(
   projectId: string,
   checklistItems: ReturnType<typeof useOnboardingStore.getState>["checklistItems"],
 ) {
-  return calcChecklistProgress(checklistItems.filter((i) => i.projectId === projectId));
+  const labels = postSalesLabelsFromCatalog(useMasterStore.getState().checklistItems);
+  return calcChecklistProgress(
+    checklistItems.filter((i) => {
+      if (i.projectId !== projectId) return false;
+      if (!labels) return isPostSalesChecklistSection(i.section);
+      return labels.get(i.section)?.includes(i.label) ?? false;
+    }),
+  );
 }
 
 /**
@@ -65,36 +74,28 @@ export function getModuleProgressPercent(
     return calcCompanyOnboardingProjectsAverage(companyId) ?? 0;
   }
 
-  if (moduleKey === "vendor-management") {
-    const projectIds = new Set(
-      useProjectStore
-        .getState()
-        .projects.filter((project) => project.companyId === companyId)
-        .map((project) => project.id),
-    );
-    const vendorItems = useOnboardingStore
-      .getState()
-      .checklistItems.filter((item) => projectIds.has(item.projectId) && item.section === "vendor");
-    return calcChecklistProgress(vendorItems);
-  }
-
-  const groups = MODULE_MILESTONE_GROUPS[moduleKey];
-  if (!groups) return 0;
-
+  const definition = resolveModuleChecklist(
+    moduleKey,
+    useMasterStore.getState().checklistItems,
+  );
+  if (!definition) return 0;
+  const allowed = new Set(definition.steps.flatMap((step) => step.items));
   const projectIds = useProjectStore
     .getState()
-    .projects.filter((p) => p.companyId === companyId)
-    .map((p) => p.id);
+    .projects.filter((project) => project.companyId === companyId)
+    .map((project) => project.id);
   if (projectIds.length === 0) return 0;
-
-  // Sheet / checklist onboarding is the live source of truth (Progress Tracker UI removed).
-  // Module hubs still describe progress as "from project onboarding" — honor that.
-  const onboardingAvg = calcCompanyOnboardingProjectsAverage(companyId) ?? 0;
-  const progressRows = projectIds
-    .map((id) => useProjectProgressStore.getState().byProjectId[id])
-    .filter(Boolean);
-  const manualPct = calcManualGroupProgress(progressRows, groups);
-  return Math.max(onboardingAvg, manualPct);
+  const items = useOnboardingStore.getState().checklistItems;
+  const total = projectIds.reduce((sum, projectId) => {
+    const rows = items.filter(
+      (item) =>
+        item.projectId === projectId &&
+        item.section === definition.section &&
+        allowed.has(item.label),
+    );
+    return sum + calcChecklistProgress(rows);
+  }, 0);
+  return Math.round(total / projectIds.length);
 }
 
 export function getCompanyOverallProgress(
@@ -121,12 +122,13 @@ export function useCompanyProgress(companyId: string) {
   const projects = useProjectStore((s) => s.projects);
   const progressByProject = useProjectProgressStore((s) => s.byProjectId);
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
 
   return useMemo(() => {
     if (!company) return 0;
     const modules = normalizeCompanyModules(company.modules);
     return getCompanyOverallProgress(companyId, modules, postSalesProjects);
-  }, [company, companyId, postSalesProjects, projects, progressByProject, checklistItems]);
+  }, [company, companyId, postSalesProjects, projects, progressByProject, checklistItems, masterChecklist]);
 }
 
 export function useModuleProgress(companyId: string, moduleKey: ModuleKey) {
@@ -134,9 +136,10 @@ export function useModuleProgress(companyId: string, moduleKey: ModuleKey) {
   const projects = useProjectStore((s) => s.projects);
   const progressByProject = useProjectProgressStore((s) => s.byProjectId);
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
   return useMemo(
     () => getModuleProgressPercent(companyId, moduleKey, postSalesProjects),
-    [companyId, moduleKey, postSalesProjects, projects, progressByProject, checklistItems],
+    [companyId, moduleKey, postSalesProjects, projects, progressByProject, checklistItems, masterChecklist],
   );
 }
 
@@ -146,6 +149,7 @@ export function useCompanyModulesWithProgress(companyId: string) {
   const projects = useProjectStore((s) => s.projects);
   const progressByProject = useProjectProgressStore((s) => s.byProjectId);
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
 
   return useMemo(() => {
     if (!company) return [];
@@ -160,7 +164,7 @@ export function useCompanyModulesWithProgress(companyId: string) {
         isLive: Boolean(m.liveAt) || progressPercent >= 100,
       };
     });
-  }, [company, companyId, postSalesProjects, projects, progressByProject, checklistItems]);
+  }, [company, companyId, postSalesProjects, projects, progressByProject, checklistItems, masterChecklist]);
 }
 
 export function companyIsLive(companyId: string): boolean {
@@ -181,12 +185,21 @@ export function companyIsLive(companyId: string): boolean {
 export function useCompanyChecklistProjectsForCompany(companyId: string) {
   const projects = useProjectStore((s) => s.projects);
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
+  const postSalesLabels = useMemo(
+    () => postSalesLabelsFromCatalog(masterChecklist),
+    [masterChecklist],
+  );
   return useMemo(
     () =>
       projects
         .filter((p) => p.companyId === companyId)
         .map((p) => {
-          const items = checklistItems.filter((i) => i.projectId === p.id && !i.notApplicable);
+          const items = checklistItems.filter((i) => {
+            if (i.projectId !== p.id || i.notApplicable) return false;
+            if (!postSalesLabels) return isPostSalesChecklistSection(i.section);
+            return postSalesLabels.get(i.section)?.includes(i.label) ?? false;
+          });
           const checklistDone = items.filter((i) => isChecklistItemComplete(i)).length;
           return {
             ...p,
@@ -196,12 +209,45 @@ export function useCompanyChecklistProjectsForCompany(companyId: string) {
           };
         })
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [projects, companyId, checklistItems],
+    [projects, companyId, checklistItems, postSalesLabels],
   );
 }
 
 /** Post Sales projects are onboarding checklist projects for this company. */
 export const usePostSalesProjectsForCompany = useCompanyChecklistProjectsForCompany;
+
+/** Same company projects, scored only from one module's checklist. */
+export function useModuleChecklistProjectsForCompany(companyId: string, moduleKey: ModuleKey) {
+  const projects = useProjectStore((s) => s.projects);
+  const checklistItems = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
+  const definition = useMemo(
+    () => resolveModuleChecklist(moduleKey, masterChecklist),
+    [moduleKey, masterChecklist],
+  );
+  return useMemo(() => {
+    if (!definition) return [];
+    const allowed = new Set(definition.steps.flatMap((step) => step.items));
+    return projects
+      .filter((project) => project.companyId === companyId)
+      .map((project) => {
+        const items = checklistItems.filter(
+          (item) =>
+            item.projectId === project.id &&
+            item.section === definition.section &&
+            allowed.has(item.label),
+        );
+        const applicable = items.filter((item) => !item.notApplicable);
+        return {
+          ...project,
+          progress: calcChecklistProgress(items),
+          checklistDone: applicable.filter((item) => isChecklistItemComplete(item)).length,
+          checklistTotal: applicable.length,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [projects, companyId, checklistItems, definition]);
+}
 
 export function useCompanyWithComputed(companyId: string) {
   const company = useCompanyStore((s) => s.companies.find((c) => c.id === companyId));

@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { checklistTemplateForProject } from "@/server/lib/checklist-template";
+import {
+  checklistTemplateForProject,
+  ensureOptedModuleChecklistsForProject,
+  isPostSalesTemplateSection,
+} from "@/server/lib/checklist-template";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import * as t from "@/server/db/schema";
@@ -21,7 +25,7 @@ function ensureDefaultChecklist(projectId: string) {
     .from(t.onboardingChecklistItems)
     .where(eq(t.onboardingChecklistItems.projectId, projectId))
     .get();
-  if (existing) return;
+  if (!existing) {
   const now = nowIso();
   for (const [section, labels] of Object.entries(checklistTemplateForProject(projectId))) {
     for (const label of labels) {
@@ -45,6 +49,8 @@ function ensureDefaultChecklist(projectId: string) {
         .run();
     }
   }
+  }
+  ensureOptedModuleChecklistsForProject(projectId);
 }
 
 function mapChecklist(
@@ -91,12 +97,14 @@ export const listChecklist = createServerFn({ method: "GET" })
     );
     for (const row of rows) {
       if (row.source === "required-document") continue;
+      if (!isPostSalesTemplateSection(row.section)) continue;
       if (!allowed.has(`${row.section}::${row.label}`)) {
         db.delete(t.onboardingChecklistItems)
           .where(eq(t.onboardingChecklistItems.id, row.id))
           .run();
       }
     }
+    ensureOptedModuleChecklistsForProject(data.projectId);
     rows = db
       .select()
       .from(t.onboardingChecklistItems)

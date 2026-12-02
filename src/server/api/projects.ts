@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { checklistTemplateForProject } from "@/server/lib/checklist-template";
+import {
+  checklistTemplateForProject,
+  ensureOptedModuleChecklistsForProject,
+  isPostSalesTemplateSection,
+} from "@/server/lib/checklist-template";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import * as t from "@/server/db/schema";
@@ -28,10 +32,12 @@ function ensureChecklist(projectId: string) {
   );
   for (const row of existing) {
     if (row.source === "required-document") continue;
+    if (!isPostSalesTemplateSection(row.section)) continue;
     if (!allowed.has(`${row.section}::${row.label}`)) {
       db.delete(t.onboardingChecklistItems).where(eq(t.onboardingChecklistItems.id, row.id)).run();
     }
   }
+  ensureOptedModuleChecklistsForProject(projectId);
 
   const remaining = db
     .select()

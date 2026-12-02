@@ -20,6 +20,7 @@ import {
   TRIGGER_EVENTS,
 } from "@/data/constants";
 import { DEFAULT_POST_SALES_STEPS, MODULE_CATALOG } from "@/data/module-catalog";
+import { MODULE_CHECKLISTS } from "@/data/module-checklists";
 
 function stamp(partial: Omit<MasterFieldDef, "id" | "createdAt" | "updatedAt"> & { id?: string }): MasterFieldDef {
   const now = nowIso();
@@ -112,18 +113,46 @@ export const SEED_WORKFLOW_STEPS: MasterWorkflowStepDef[] = DEFAULT_POST_SALES_S
   updatedAt: nowIso(),
 }));
 
-export const SEED_CHECKLIST: MasterChecklistItemDef[] = ONBOARDING_SECTIONS.flatMap((section, si) =>
-  (CHECKLIST_TEMPLATE[section.key] ?? []).map((label, li) => ({
-    id: newId(),
-    sectionKey: section.key,
-    sectionLabel: section.label,
-    label,
-    enabled: true,
-    order: si * 100 + li + 1,
-    createdAt: nowIso(),
-    updatedAt: nowIso(),
-  })),
-);
+const now = nowIso();
+
+export const SEED_CHECKLIST: MasterChecklistItemDef[] = [
+  ...ONBOARDING_SECTIONS.flatMap((section, si) =>
+    (CHECKLIST_TEMPLATE[section.key] ?? []).map((label, li) => ({
+      id: newId(),
+      sectionKey: section.key,
+      sectionLabel: section.label,
+      label,
+      enabled: true,
+      order: si * 100 + li + 1,
+      createdAt: now,
+      updatedAt: now,
+    })),
+  ),
+  ...Object.values(MODULE_CHECKLISTS).flatMap((definition, moduleIndex) =>
+    definition.steps.flatMap((step, stepIndex) =>
+      step.items.map((label, itemIndex) => ({
+        id: newId(),
+        sectionKey: definition.section,
+        sectionLabel: step.label,
+        label,
+        enabled: true,
+        order: 1000 + moduleIndex * 100 + stepIndex * 10 + itemIndex + 1,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    ),
+  ),
+];
+
+/** Add checklist sections that this saved catalog has never had. Does not restore deleted lines. */
+export function mergeMissingChecklistSections(
+  existing: MasterChecklistItemDef[],
+): MasterChecklistItemDef[] {
+  const present = new Set(existing.map((item) => item.sectionKey));
+  const extra = SEED_CHECKLIST.filter((item) => !present.has(item.sectionKey));
+  if (extra.length === 0) return existing;
+  return [...existing, ...extra];
+}
 
 export const SEED_TEMPLATES: MasterTemplateDef[] = DOCUMENT_TEMPLATE_NAMES.map((d, i) => ({
   id: newId(),

@@ -83,7 +83,7 @@ export const VENDOR_CHECKLIST_GROUPS = [
 
 export const VENDOR_CHECKLIST_LABELS = VENDOR_CHECKLIST_GROUPS.flatMap((group) => group.items);
 
-export const DOCUMENTATION_CHECKLIST_SECTIONS = ["documents", "vendor"] as const;
+export const DOCUMENTATION_CHECKLIST_SECTIONS = ["documents"] as const;
 
 export const ONBOARDING_WORK_SECTIONS = [
   "project",
