@@ -58,6 +58,7 @@ function buildN8nPayload(
 ): Record<string, unknown> {
   const store = useAutomationStore.getState();
   const { waha, settings } = store;
+  const messageHtml = automationMessageToEmailHtml(payload.message);
 
   return {
     channel: payload.channel,
@@ -67,10 +68,14 @@ function buildN8nPayload(
     recipientPhone: normalizeIndiaPhone(payload.customerPhone) ?? payload.customerPhone,
     recipientEmail: payload.customerEmail,
     recipientName: payload.customerName,
-    messageBody: payload.message,
-    /** HTML for n8n Email node (maps *bold* / _italic_ from the template). */
-    messageHtml: automationMessageToEmailHtml(payload.message),
-    emailHtml: automationMessageToEmailHtml(payload.message),
+    /** n8n Email node reads these. HTML so *bold* and _italic_ render in the mailbox. */
+    messageBody: messageHtml,
+    message: messageHtml,
+    messageText: payload.message,
+    messageHtml,
+    emailHtml: messageHtml,
+    emailBody: messageHtml,
+    html: messageHtml,
     emailSubject: payload.subject,
     emailCc: mergeEmailCc(settings.emailCc, ruleMeta?.emailCc),
     entityType: payload.trigger === "company-created" ? "company" : "ticket",
@@ -88,7 +93,6 @@ function buildN8nPayload(
     customerPhone: payload.customerPhone,
     subject: payload.subject,
     status: payload.status,
-    message: payload.message,
     ticketUrl: payload.ticketUrl,
     // Always last — n8n Wait requires a number ≥ 0 ("Invalid wait amount" if missing).
     delayHours: 0,

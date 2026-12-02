@@ -31,16 +31,45 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Turn *bold* / _italic_ lines into simple HTML for email webhooks. */
+/** *bold* and _italic_ on one already-escaped line. */
+function formatInline(line: string): string {
+  return escapeHtml(line)
+    .replace(/\*([^*\n]+)\*/g, "<strong>$1</strong>")
+    .replace(/_([^_\n]+)_/g, "<em>$1</em>");
+}
+
+/**
+ * Email body for n8n. WhatsApp markers become HTML, and bullet lines become a list.
+ * The string n8n already sends (`message` / `messageBody`) must be this HTML,
+ * otherwise the mailbox shows *bold* and _italic_ literally.
+ */
 export function automationMessageToEmailHtml(body: string): string {
-  const lines = body.replace(/\r\n/g, "\n").split("\n").map((line) => {
-    if (!line.trim()) return "";
-    const escaped = escapeHtml(line);
-    return escaped
-      .replace(/\*([^*\n]+)\*/g, "<strong>$1</strong>")
-      .replace(/_([^_\n]+)_/g, "<em>$1</em>");
-  });
-  return `<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;color:#111827;">${lines.join("<br />\n")}</div>`;
+  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  const blocks: string[] = [];
+  let list: string[] = [];
+  const flushList = () => {
+    if (list.length === 0) return;
+    blocks.push(
+      `<ul style="margin:0 0 14px;padding-left:1.25em;">${list.join("")}</ul>`,
+    );
+    list = [];
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+    const bullet = /^(?:•|–|-)\s+(.+)$/.exec(line);
+    if (bullet) {
+      list.push(`<li style="margin:0 0 4px;">${formatInline(bullet[1] ?? "")}</li>`);
+      continue;
+    }
+    flushList();
+    blocks.push(`<p style="margin:0 0 12px;">${formatInline(line)}</p>`);
+  }
+  flushList();
+  return `<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#1f2937;">${blocks.join("\n")}</div>`;
 }
 
 export const AUTOMATION_FORMAT_HINT =
