@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { ChevronRight, ExternalLink, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { PageHeader, PageWrap } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ProgressBar } from "@/components/progress-bar";
-import { isChecklistItemComplete } from "@/lib/checklist";
 import { Button } from "@/components/ui/button";
 import { EmptyState, EntityNotFound } from "@/components/empty-state";
 import { DetailPageSkeleton } from "@/components/loading-skeleton";
@@ -20,7 +19,6 @@ import {
 import { useDetailLoading } from "@/hooks/use-detail-loading";
 import {
   useCompanyStore,
-  useMasterStore,
   useModuleProgress,
   useCompanyChecklistProjectsForCompany,
   useModuleChecklistProjectsForCompany,
@@ -28,13 +26,8 @@ import {
   useProjectStore,
 } from "@/stores";
 import { MODULE_CATALOG, getModuleLabel } from "@/data/module-catalog";
-import {
-  isModuleChecklistKey,
-  isPostSalesChecklistSection,
-  postSalesLabelsFromCatalog,
-  type ModuleChecklistKey,
-} from "@/data/module-checklists";
-import type { ModuleKey, OnboardingChecklistItem, Project } from "@/types";
+import { isModuleChecklistKey, type ModuleChecklistKey } from "@/data/module-checklists";
+import type { ModuleKey, Project } from "@/types";
 import { formatRelativeTime } from "@/types/common";
 
 export const Route = createFileRoute("/companies/$companyId/modules/$moduleKey")({
@@ -335,31 +328,6 @@ function PsMeter({ value, hero = false }: { value: number; hero?: boolean }) {
   );
 }
 
-function milestoneGroups(items: OnboardingChecklistItem[]) {
-  const groups: { section: string; items: OnboardingChecklistItem[] }[] = [];
-  for (const item of items) {
-    const last = groups[groups.length - 1];
-    if (!last || last.section !== item.section) groups.push({ section: item.section, items: [item] });
-    else last.items.push(item);
-  }
-  return groups;
-}
-
-function setMilestoneDone(item: OnboardingChecklistItem, done: boolean) {
-  const store = useOnboardingStore.getState();
-  const today = new Date().toISOString().slice(0, 10);
-  const current = () => store.checklistItems.find((row) => row.id === item.id);
-  if (done) {
-    if (!current()?.collected) store.toggleChecklist(item.id, "collected", "You", today);
-    if (!current()?.uploaded) store.toggleChecklist(item.id, "uploaded", "You", today);
-    if (!current()?.live) store.toggleChecklist(item.id, "live", "You", today);
-    return;
-  }
-  if (current()?.live) store.toggleChecklist(item.id, "live");
-  if (current()?.uploaded) store.toggleChecklist(item.id, "uploaded");
-  if (current()?.collected) store.toggleChecklist(item.id, "collected");
-}
-
 function PostSalesModulePage({
   companyId,
   companyName,
@@ -374,12 +342,6 @@ function PostSalesModulePage({
   const projects = useCompanyChecklistProjectsForCompany(companyId);
   const rawProjects = useProjectStore((s) => s.projects);
   const initChecklistForProject = useOnboardingStore((s) => s.initChecklistForProject);
-  const checklistItems = useOnboardingStore((s) => s.checklistItems);
-  const masterChecklist = useMasterStore((s) => s.checklistItems);
-  const postSalesLabels = useMemo(
-    () => postSalesLabelsFromCatalog(masterChecklist),
-    [masterChecklist],
-  );
   const addProject = useProjectStore((s) => s.addProject);
   const updateProject = useProjectStore((s) => s.updateProject);
   const deleteProject = useProjectStore((s) => s.deleteProject);
@@ -388,7 +350,6 @@ function PostSalesModulePage({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const projectIds = rawProjects
     .filter((project) => project.companyId === companyId)
@@ -493,97 +454,46 @@ function PostSalesModulePage({
               </thead>
               <tbody>
                 {projects.map((p) => {
-                  const open = expandedId === p.id;
-                  const milestones = checklistItems.filter((item) => {
-                    if (item.projectId !== p.id || item.notApplicable) return false;
-                    if (!postSalesLabels) return isPostSalesChecklistSection(item.section);
-                    return postSalesLabels.get(item.section)?.includes(item.label) ?? false;
-                  });
                   const complete = p.checklistTotal > 0 && p.checklistDone >= p.checklistTotal;
+                  const city = p.city && p.city !== "—" && p.city !== "-" ? p.city : "";
                   return (
-                    <Fragment key={p.id}>
-                      <tr
-                        className={open ? "ps-row is-open" : "ps-row"}
-                        onClick={() => setExpandedId(open ? null : p.id)}
-                      >
-                        <td>
-                          <div className="ps-name">
-                            <ChevronRight className="ps-chevron h-4 w-4" />
-                            {p.name}
-                          </div>
-                          <div className="ps-meta">
-                            {p.type}
-                            {p.city ? ` • ${p.city}` : ""}
-                          </div>
-                        </td>
-                        <td>
-                          <div className="ps-progress-cell">
-                            <PsMeter value={p.progress} />
-                            <span className={`ps-pct ps-pct-sm ${toneFor(p.progress)}`}>{p.progress}%</span>
-                          </div>
-                        </td>
-                        <td>
-                          <span className={complete ? "ps-pill is-done" : "ps-pill"}>
-                            {p.checklistDone}/{p.checklistTotal}
-                          </span>
-                        </td>
-                        <td className="ps-updated">{formatRelativeTime(p.updatedAt)}</td>
-                        <td className="is-end" onClick={(e) => e.stopPropagation()}>
-                          <button type="button" className="ps-icon-btn" aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)}>
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            className="ps-icon-btn is-danger"
-                            aria-label={`Delete ${p.name}`}
-                            onClick={() => {
-                              setDeleting(p);
-                              setDeleteOpen(true);
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                      {open ? (
-                        <tr className="ps-expand">
-                          <td colSpan={5}>
-                            <div className="ps-expand-panel">
-                              <div className="ps-expand-head">
-                                <span>Onboarding milestones</span>
-                                <button type="button" className="ps-expand-link" onClick={() => openChecklist(p.id)}>
-                                  Open full checklist
-                                </button>
-                              </div>
-                              {milestones.length === 0 ? (
-                                <p className="ps-meta">Checklist lines appear here once this project’s onboarding list is ready.</p>
-                              ) : (
-                                milestoneGroups(milestones).map((group) => (
-                                  <div key={group.section}>
-                                    <div className="ps-section-label">{group.section.replace(/-/g, " ")}</div>
-                                    <div className="ps-check-list">
-                                      {group.items.map((item) => {
-                                        const checked = isChecklistItemComplete(item);
-                                        return (
-                                          <label key={item.id} className="ps-check" onClick={(e) => e.stopPropagation()}>
-                                            <input
-                                              type="checkbox"
-                                              checked={checked}
-                                              onChange={(e) => setMilestoneDone(item, e.target.checked)}
-                                            />
-                                            <span>{item.label}</span>
-                                          </label>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                ))
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
+                    <tr key={p.id} className="ps-row" onClick={() => openChecklist(p.id)}>
+                      <td>
+                        <div className="ps-name">{p.name}</div>
+                        <div className="ps-meta">
+                          {p.type}
+                          {city ? ` • ${city}` : ""}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="ps-progress-cell">
+                          <PsMeter value={p.progress} />
+                          <span className={`ps-pct ps-pct-sm ${toneFor(p.progress)}`}>{p.progress}%</span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={complete ? "ps-pill is-done" : "ps-pill"}>
+                          {p.checklistDone}/{p.checklistTotal}
+                        </span>
+                      </td>
+                      <td className="ps-updated">{formatRelativeTime(p.updatedAt)}</td>
+                      <td className="is-end" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" className="ps-icon-btn" aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          className="ps-icon-btn is-danger"
+                          aria-label={`Delete ${p.name}`}
+                          onClick={() => {
+                            setDeleting(p);
+                            setDeleteOpen(true);
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>

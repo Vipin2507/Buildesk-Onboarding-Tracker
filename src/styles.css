@@ -1241,10 +1241,10 @@ html.portal-embed-active {
 .ps-page {
   max-width: 1280px;
   margin-inline: auto;
-  padding: var(--space-4);
+  padding: 16px 20px 24px;
   color: var(--text-primary);
-  font-size: var(--type-body);
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .ps-rise {
@@ -1263,9 +1263,9 @@ html.portal-embed-active {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2);
-  font-size: var(--type-micro);
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -1279,18 +1279,18 @@ html.portal-embed-active {
 
 .ps-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .ps-title {
   margin: 0;
-  font-size: var(--type-page);
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
   color: var(--text-primary);
 }
 
@@ -1298,13 +1298,13 @@ html.portal-embed-active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
+  gap: 6px;
   border: 0;
-  border-radius: 10px;
-  padding: var(--space-2) var(--space-3);
+  border-radius: 8px;
+  padding: 7px 12px;
   background: var(--primary-600);
   color: #ffffff;
-  font-size: var(--type-body);
+  font-size: 13px;
   font-weight: 600;
   line-height: 1;
   box-shadow: 0 4px 14px rgb(0 155 255 / 0.25);
@@ -1327,28 +1327,28 @@ html.portal-embed-active {
 .ps-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: var(--space-3);
-  margin-bottom: var(--space-3);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
 }
 
 .ps-card-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-2);
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 .ps-card-label {
-  font-size: var(--type-body);
+  font-size: 13px;
   color: var(--text-secondary);
 }
 
 .ps-pct {
-  font-size: var(--type-title);
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   line-height: 1;
@@ -1357,14 +1357,14 @@ html.portal-embed-active {
 .ps-pct.is-active { color: var(--primary-500); }
 .ps-pct.is-done { color: var(--success-500); }
 .ps-pct-sm {
-  font-size: var(--type-micro);
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
 }
 
 .ps-track {
-  height: 8px;
-  width: 120px;
+  height: 6px;
+  width: 88px;
   border-radius: 999px;
   background: var(--bg-subtle);
   overflow: hidden;
@@ -1372,7 +1372,7 @@ html.portal-embed-active {
 
 .ps-track-hero {
   width: 100%;
-  height: 10px;
+  height: 6px;
 }
 
 .ps-fill {
@@ -1393,15 +1393,15 @@ html.portal-embed-active {
   border-collapse: collapse;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
 }
 
 .ps-table th {
-  padding: var(--space-2) var(--space-3);
+  padding: 8px 14px;
   background: var(--bg-subtle);
   color: var(--text-muted);
-  font-size: var(--type-micro);
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-align: left;
@@ -1412,9 +1412,9 @@ html.portal-embed-active {
 .ps-table td.is-end { text-align: right; }
 
 .ps-row td {
-  padding: var(--space-3);
+  padding: 10px 14px;
   border-top: 1px solid var(--border-subtle);
-  font-size: var(--type-body);
+  font-size: 13px;
   vertical-align: middle;
   position: relative;
   transition: background 220ms var(--ease-out);
@@ -1440,10 +1440,9 @@ html.portal-embed-active {
 .ps-row.is-open td:first-child::before { opacity: 1; }
 
 .ps-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .ps-chevron {
@@ -1454,10 +1453,9 @@ html.portal-embed-active {
 .ps-row.is-open .ps-chevron { transform: rotate(90deg); }
 
 .ps-meta {
-  margin-top: 2px;
-  margin-left: 28px;
+  margin-top: 1px;
   color: var(--text-muted);
-  font-size: var(--type-micro);
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -1471,10 +1469,10 @@ html.portal-embed-active {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 2px 8px;
   background: var(--primary-50);
   color: var(--primary-600);
-  font-size: var(--type-micro);
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1496,7 +1494,7 @@ html.portal-embed-active {
 
 .ps-updated {
   color: var(--text-muted);
-  font-size: var(--type-micro);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1504,8 +1502,8 @@ html.portal-embed-active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   margin-left: 4px;
   border: 0;
   border-radius: 8px;
@@ -1599,10 +1597,10 @@ html.portal-embed-active {
 }
 
 .ps-empty h2 {
-  margin: 0 0 var(--space-1);
-  font-size: var(--type-title);
+  margin: 0 0 6px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .ps-empty p {
@@ -1650,7 +1648,7 @@ html.portal-embed-active {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: 14px 20px;
 }
 
 .ps-drawer-head {
@@ -1664,8 +1662,8 @@ html.portal-embed-active {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
   border-radius: 12px;
   background: var(--primary-50);
@@ -1679,10 +1677,10 @@ html.portal-embed-active {
 
 .ps-drawer-title {
   margin: 0;
-  font-size: var(--type-title);
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1.2;
 }
 
 .ps-drawer-sub {
@@ -1694,7 +1692,7 @@ html.portal-embed-active {
 .ps-drawer-body {
   flex: 1;
   overflow: auto;
-  padding: var(--space-3) var(--space-4);
+  padding: 16px 20px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -1760,15 +1758,15 @@ html.portal-embed-active {
 .ps-field,
 .ps-drawer input:not([type="checkbox"]):not([type="radio"]),
 .ps-drawer select {
-  height: 44px;
+  height: 36px;
   width: 100%;
   margin: 0;
-  padding: 0 var(--space-2);
+  padding: 0 12px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-subtle);
   color: var(--text-primary);
-  font-size: var(--type-body);
+  font-size: 13px;
   outline: none;
   transition: border-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
