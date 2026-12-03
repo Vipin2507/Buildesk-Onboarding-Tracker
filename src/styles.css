@@ -1239,8 +1239,8 @@ html.portal-embed-active {
 }
 
 .ps-page {
-  max-width: 1280px;
-  margin-inline: auto;
+  width: 100%;
+  max-width: none;
   padding: 16px 20px 24px;
   color: var(--text-primary);
   font-size: 13px;
@@ -1364,7 +1364,8 @@ html.portal-embed-active {
 
 .ps-track {
   height: 6px;
-  width: 88px;
+  width: 140px;
+  flex: 0 0 140px;
   border-radius: 999px;
   background: var(--bg-subtle);
   overflow: hidden;
@@ -1395,7 +1396,19 @@ html.portal-embed-active {
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   overflow: hidden;
+  table-layout: fixed;
 }
+
+.ps-table th:nth-child(1),
+.ps-table td:nth-child(1) { width: 34%; }
+.ps-table th:nth-child(2),
+.ps-table td:nth-child(2) { width: 22%; }
+.ps-table th:nth-child(3),
+.ps-table td:nth-child(3) { width: 14%; }
+.ps-table th:nth-child(4),
+.ps-table td:nth-child(4) { width: 16%; }
+.ps-table th:nth-child(5),
+.ps-table td:nth-child(5) { width: 14%; }
 
 .ps-table th {
   padding: 8px 14px;
@@ -1462,7 +1475,8 @@ html.portal-embed-active {
 .ps-progress-cell {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 10px;
+  min-width: 0;
 }
 
 .ps-pill {
