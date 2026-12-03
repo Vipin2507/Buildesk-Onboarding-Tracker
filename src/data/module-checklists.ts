@@ -195,3 +195,13 @@ export function postSalesLabelsFromCatalog(catalog: readonly MasterChecklistCata
   }
   return labels;
 }
+
+/** Catalog lines, plus documents turned on from the Documents tab. */
+export function matchesPostSalesChecklist(
+  item: { section: string; label: string; source?: string | null },
+  labels: Map<string, string[]> | null,
+) {
+  if (item.source === "required-document") return item.section === "documents";
+  if (!labels) return isPostSalesChecklistSection(item.section);
+  return labels.get(item.section)?.includes(item.label) ?? false;
+}

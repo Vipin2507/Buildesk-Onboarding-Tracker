@@ -46,7 +46,7 @@ import {
 } from "@/stores";
 import { ONBOARDING_STEPS, ONBOARDING_SECTIONS } from "@/data/constants";
 import {
-  isPostSalesChecklistSection,
+  matchesPostSalesChecklist,
   MODULE_CHECKLIST_KEYS,
   postSalesLabelsFromCatalog,
 } from "@/data/module-checklists";
@@ -126,11 +126,9 @@ function ProjectDetailPage() {
   const users = useActiveUsers();
   const checklist = useMemo(
     () =>
-      allChecklist.filter((i) => {
-        if (i.projectId !== projectId) return false;
-        if (!postSalesLabels) return isPostSalesChecklistSection(i.section);
-        return postSalesLabels.get(i.section)?.includes(i.label) ?? false;
-      }),
+      allChecklist.filter(
+        (i) => i.projectId === projectId && matchesPostSalesChecklist(i, postSalesLabels),
+      ),
     [allChecklist, projectId, postSalesLabels],
   );
   const progress = useMemo(

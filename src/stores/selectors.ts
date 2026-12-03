@@ -4,7 +4,7 @@ import type { ModuleKey } from "@/types";
 import { calcChecklistProgress, isChecklistItemComplete } from "@/lib/checklist";
 import { isCompanyModulesAllLive } from "@/lib/module-progress";
 import {
-  isPostSalesChecklistSection,
+  matchesPostSalesChecklist,
   postSalesLabelsFromCatalog,
   resolveModuleChecklist,
 } from "@/data/module-checklists";
@@ -35,11 +35,9 @@ function calcOnboardingProjectProgress(
 ) {
   const labels = postSalesLabelsFromCatalog(useMasterStore.getState().checklistItems);
   return calcChecklistProgress(
-    checklistItems.filter((i) => {
-      if (i.projectId !== projectId) return false;
-      if (!labels) return isPostSalesChecklistSection(i.section);
-      return labels.get(i.section)?.includes(i.label) ?? false;
-    }),
+    checklistItems.filter(
+      (i) => i.projectId === projectId && matchesPostSalesChecklist(i, labels),
+    ),
   );
 }
 
@@ -195,11 +193,12 @@ export function useCompanyChecklistProjectsForCompany(companyId: string) {
       projects
         .filter((p) => p.companyId === companyId)
         .map((p) => {
-          const items = checklistItems.filter((i) => {
-            if (i.projectId !== p.id || i.notApplicable) return false;
-            if (!postSalesLabels) return isPostSalesChecklistSection(i.section);
-            return postSalesLabels.get(i.section)?.includes(i.label) ?? false;
-          });
+          const items = checklistItems.filter(
+            (i) =>
+              i.projectId === p.id &&
+              !i.notApplicable &&
+              matchesPostSalesChecklist(i, postSalesLabels),
+          );
           const checklistDone = items.filter((i) => isChecklistItemComplete(i)).length;
           return {
             ...p,
