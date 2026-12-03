@@ -1,6 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { Building2, FolderKanban, Layers, MapPin, Ruler } from "lucide-react";
+import { Building2, FolderKanban, Layers, MapPin, Ruler, X } from "lucide-react";
 import { useForm } from "react-hook-form";
 import type { Resolver } from "react-hook-form";
 import { z } from "zod";
@@ -107,6 +108,7 @@ export function ProjectFormModal({
   defaultCompanyId,
   onSave,
   adminMode = false,
+  presentation = "modal",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -116,6 +118,8 @@ export function ProjectFormModal({
   onSave: (data: ProjectAdminFormValues) => void;
   /** Master Data Control — edit status, step, go-live. */
   adminMode?: boolean;
+  /** Post Sales uses a right slide-over. Other callers keep the centered dialog. */
+  presentation?: "modal" | "drawer";
 }) {
   const form = useForm<ProjectAdminFormValues>({
     resolver: (adminMode
@@ -125,6 +129,8 @@ export function ProjectFormModal({
   });
 
   const showFullDetails = Boolean(editing) || adminMode;
+  const drawer = presentation === "drawer";
+  const control = drawer ? "ps-field" : field;
   const otherCharges = form.watch("otherCharges") ?? [];
   const startDate = form.watch("startDate") ?? "";
   const editingId = editing?.id ?? "";
@@ -167,6 +173,20 @@ export function ProjectFormModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by open / editingId / companyOptionsKey
   }, [open, editingId, companyOptionsKey, defaultCompanyId, form]);
 
+  useEffect(() => {
+    if (!open || !drawer) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onOpenChange(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, drawer, onOpenChange]);
+
   function submit() {
     void form.handleSubmit(
       (data) => {
@@ -180,33 +200,47 @@ export function ProjectFormModal({
     )();
   }
 
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="max-h-[92vh] max-w-lg gap-0 overflow-hidden p-0 sm:rounded-2xl">
-        <AlertDialogHeader className="border-b border-border bg-gradient-to-br from-primary/10 via-background to-background px-6 py-5 text-left">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <FolderKanban className="h-5 w-5" />
-            </div>
-            <div>
-              <AlertDialogTitle className="text-lg">
-                {editing ? "Edit Project Details" : "Create Project"}
-              </AlertDialogTitle>
-              <p className="text-xs text-muted-foreground">
-                {editing
-                  ? "Update location, scale, POC, and commercial details"
-                  : "Add basics now — edit later for full location & scale"}
-              </p>
-            </div>
-          </div>
-        </AlertDialogHeader>
+  const title = editing ? (drawer ? "Edit Project" : "Edit Project Details") : "Create Project";
+  const subtitle = editing
+    ? "Update location, scale, POC, and commercial details"
+    : "Add basics now — edit later for full location & scale";
 
-        <div className="max-h-[min(70vh,560px)] space-y-4 overflow-y-auto px-6 py-5">
+  const header = drawer ? (
+    <div className="ps-drawer-head">
+      <div className="ps-drawer-badge">
+        <FolderKanban className="h-5 w-5" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <h2 className="ps-drawer-title" id="ps-drawer-title">
+          {title}
+        </h2>
+        <p className="ps-drawer-sub">{subtitle}</p>
+      </div>
+      <button type="button" className="ps-icon-btn" aria-label="Close" onClick={() => onOpenChange(false)}>
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  ) : (
+    <AlertDialogHeader className="border-b border-border bg-gradient-to-br from-primary/10 via-background to-background px-6 py-5 text-left">
+      <div className="flex items-center gap-3">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
+          <FolderKanban className="h-5 w-5" />
+        </div>
+        <div>
+          <AlertDialogTitle className="text-lg">{title}</AlertDialogTitle>
+          <p className="text-xs text-muted-foreground">{subtitle}</p>
+        </div>
+      </div>
+    </AlertDialogHeader>
+  );
+
+  const formBody = (
+        <div className={drawer ? "ps-drawer-body" : "max-h-[min(70vh,560px)] space-y-4 overflow-y-auto px-6 py-5"}>
           <Section icon={Building2} title="Project Details">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label className="text-xs font-medium text-muted-foreground">Project Name</label>
-                <input {...form.register("name")} className={field} placeholder="e.g. Horizon Towers" />
+                <input {...form.register("name")} className={control} placeholder="e.g. Horizon Towers" />
                 {form.formState.errors.name && (
                   <p className="mt-1 text-[11px] text-destructive">{form.formState.errors.name.message}</p>
                 )}
@@ -215,7 +249,7 @@ export function ProjectFormModal({
                 <label className="text-xs font-medium text-muted-foreground">Company</label>
                 <select
                   {...form.register("companyId")}
-                  className={field}
+                  className={control}
                   disabled={Boolean(defaultCompanyId) && !editing}
                 >
                   {companies.length === 0 ? (
@@ -234,7 +268,7 @@ export function ProjectFormModal({
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">Project Type</label>
-                <select {...form.register("type")} className={field}>
+                <select {...form.register("type")} className={control}>
                   {PROJECT_TYPES.map((t) => (
                     <option key={t} value={t}>
                       {t}
@@ -260,19 +294,19 @@ export function ProjectFormModal({
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">RERA (optional)</label>
-                <input {...form.register("rera")} className={field} placeholder="RERA number" />
+                <input {...form.register("rera")} className={control} placeholder="RERA number" />
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">City (optional)</label>
-                <input {...form.register("city")} className={field} placeholder="City" />
+                <input {...form.register("city")} className={control} placeholder="City" />
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">Project POC Name</label>
-                <input {...form.register("pocName")} className={field} placeholder="On-site contact" />
+                <input {...form.register("pocName")} className={control} placeholder="On-site contact" />
               </div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">Project POC Mobile</label>
-                <input {...form.register("pocMobile")} className={field} placeholder="Mobile number" />
+                <input {...form.register("pocMobile")} className={control} placeholder="Mobile number" />
               </div>
             </div>
           </Section>
@@ -287,15 +321,15 @@ export function ProjectFormModal({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label className="text-xs font-medium text-muted-foreground">Address</label>
-                    <input {...form.register("address")} className={field} placeholder="Project site address" />
+                    <input {...form.register("address")} className={control} placeholder="Project site address" />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">State</label>
-                    <input {...form.register("state")} className={field} placeholder="State" />
+                    <input {...form.register("state")} className={control} placeholder="State" />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">PIN code</label>
-                    <input {...form.register("pinCode")} className={field} placeholder="6-digit PIN" />
+                    <input {...form.register("pinCode")} className={control} placeholder="6-digit PIN" />
                     {form.formState.errors.pinCode && (
                       <p className="mt-1 text-[11px] text-destructive">{form.formState.errors.pinCode.message}</p>
                     )}
@@ -311,19 +345,19 @@ export function ProjectFormModal({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">Total towers</label>
-                    <input type="number" min={0} {...form.register("totalTowers")} className={field} />
+                    <input type="number" min={0} {...form.register("totalTowers")} className={control} />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">Total floors</label>
-                    <input type="number" min={0} {...form.register("totalFloors")} className={field} />
+                    <input type="number" min={0} {...form.register("totalFloors")} className={control} />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">Units</label>
-                    <input type="number" min={0} {...form.register("units")} className={field} />
+                    <input type="number" min={0} {...form.register("units")} className={control} />
                   </div>
                   <div>
                     <label className="text-xs font-medium text-muted-foreground">Agreement value</label>
-                    <input type="number" min={0} {...form.register("agreementValue")} className={field} />
+                    <input type="number" min={0} {...form.register("agreementValue")} className={control} />
                   </div>
                 </div>
                 <div className="mt-3">
@@ -365,7 +399,7 @@ export function ProjectFormModal({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">Status</label>
-                  <select {...form.register("status")} className={field}>
+                  <select {...form.register("status")} className={control}>
                     {STATUS_KEYS.map((s) => (
                       <option key={s} value={s}>
                         {STATUS_LABEL[s]}
@@ -375,11 +409,11 @@ export function ProjectFormModal({
                 </div>
                 <div>
                   <label className="text-xs font-medium text-muted-foreground">Current step</label>
-                  <input type="number" min={0} max={20} {...form.register("currentStep")} className={field} />
+                  <input type="number" min={0} max={20} {...form.register("currentStep")} className={control} />
                 </div>
                 <div className="sm:col-span-2">
                   <label className="text-xs font-medium text-muted-foreground">Go-live at (optional)</label>
-                  <input type="datetime-local" {...form.register("goLiveAt")} className={field} />
+                  <input type="datetime-local" {...form.register("goLiveAt")} className={control} />
                   <button
                     type="button"
                     className="mt-1 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
@@ -392,13 +426,47 @@ export function ProjectFormModal({
             </Section>
           )}
         </div>
+  );
 
-        <AlertDialogFooter className="border-t border-border bg-muted/30 px-6 py-4">
-          <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
-          <Button type="button" onClick={submit} className="bg-primary hover:bg-primary/90">
-            {editing ? "Save changes" : "Save project"}
-          </Button>
-        </AlertDialogFooter>
+  const footer = drawer ? (
+    <div className="ps-drawer-foot">
+      <button type="button" className="ps-btn ps-btn-ghost" onClick={() => onOpenChange(false)}>
+        Cancel
+      </button>
+      <button type="button" className="ps-btn" onClick={submit}>
+        {editing ? "Save changes" : "Save project"}
+      </button>
+    </div>
+  ) : (
+    <AlertDialogFooter className="border-t border-border bg-muted/30 px-6 py-4">
+      <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
+      <Button type="button" onClick={submit} className="bg-primary hover:bg-primary/90">
+        {editing ? "Save changes" : "Save project"}
+      </Button>
+    </AlertDialogFooter>
+  );
+
+  if (drawer) {
+    if (!open || typeof document === "undefined") return null;
+    return createPortal(
+      <div className="ps-drawer-root">
+        <button type="button" className="ps-drawer-backdrop" aria-label="Close" onClick={() => onOpenChange(false)} />
+        <div role="dialog" aria-modal="true" aria-labelledby="ps-drawer-title" className="ps-drawer">
+          {header}
+          {formBody}
+          {footer}
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent className="max-h-[92vh] max-w-lg gap-0 overflow-hidden p-0 sm:rounded-2xl">
+        {header}
+        {formBody}
+        {footer}
       </AlertDialogContent>
     </AlertDialog>
   );

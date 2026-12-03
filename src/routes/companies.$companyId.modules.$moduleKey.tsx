@@ -1,12 +1,13 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
-import { ExternalLink, Plus, Pencil, Trash2 } from "lucide-react";
+import { ChevronRight, ExternalLink, Plus, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader, PageWrap } from "@/components/page-header";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ProgressBar } from "@/components/progress-bar";
+import { isChecklistItemComplete } from "@/lib/checklist";
 import { Button } from "@/components/ui/button";
 import { EmptyState, EntityNotFound } from "@/components/empty-state";
 import { DetailPageSkeleton } from "@/components/loading-skeleton";
@@ -19,6 +20,7 @@ import {
 import { useDetailLoading } from "@/hooks/use-detail-loading";
 import {
   useCompanyStore,
+  useMasterStore,
   useModuleProgress,
   useCompanyChecklistProjectsForCompany,
   useModuleChecklistProjectsForCompany,
@@ -26,8 +28,13 @@ import {
   useProjectStore,
 } from "@/stores";
 import { MODULE_CATALOG, getModuleLabel } from "@/data/module-catalog";
-import { isModuleChecklistKey, type ModuleChecklistKey } from "@/data/module-checklists";
-import type { ModuleKey, Project } from "@/types";
+import {
+  isModuleChecklistKey,
+  isPostSalesChecklistSection,
+  postSalesLabelsFromCatalog,
+  type ModuleChecklistKey,
+} from "@/data/module-checklists";
+import type { ModuleKey, OnboardingChecklistItem, Project } from "@/types";
 import { formatRelativeTime } from "@/types/common";
 
 export const Route = createFileRoute("/companies/$companyId/modules/$moduleKey")({
@@ -313,6 +320,46 @@ function ModuleProjectsPage({
   );
 }
 
+function toneFor(value: number) {
+  if (value >= 100) return "is-done";
+  if (value > 0) return "is-active";
+  return "";
+}
+
+function PsMeter({ value, hero = false }: { value: number; hero?: boolean }) {
+  const width = Math.max(0, Math.min(100, value));
+  return (
+    <div className={hero ? "ps-track ps-track-hero" : "ps-track"} aria-hidden>
+      <div className={value >= 100 ? "ps-fill is-done" : "ps-fill"} style={{ width: `${width}%` }} />
+    </div>
+  );
+}
+
+function milestoneGroups(items: OnboardingChecklistItem[]) {
+  const groups: { section: string; items: OnboardingChecklistItem[] }[] = [];
+  for (const item of items) {
+    const last = groups[groups.length - 1];
+    if (!last || last.section !== item.section) groups.push({ section: item.section, items: [item] });
+    else last.items.push(item);
+  }
+  return groups;
+}
+
+function setMilestoneDone(item: OnboardingChecklistItem, done: boolean) {
+  const store = useOnboardingStore.getState();
+  const today = new Date().toISOString().slice(0, 10);
+  const current = () => store.checklistItems.find((row) => row.id === item.id);
+  if (done) {
+    if (!current()?.collected) store.toggleChecklist(item.id, "collected", "You", today);
+    if (!current()?.uploaded) store.toggleChecklist(item.id, "uploaded", "You", today);
+    if (!current()?.live) store.toggleChecklist(item.id, "live", "You", today);
+    return;
+  }
+  if (current()?.live) store.toggleChecklist(item.id, "live");
+  if (current()?.uploaded) store.toggleChecklist(item.id, "uploaded");
+  if (current()?.collected) store.toggleChecklist(item.id, "collected");
+}
+
 function PostSalesModulePage({
   companyId,
   companyName,
@@ -325,6 +372,14 @@ function PostSalesModulePage({
   const navigate = useNavigate();
   const enableModule = useCompanyStore((s) => s.enableModule);
   const projects = useCompanyChecklistProjectsForCompany(companyId);
+  const rawProjects = useProjectStore((s) => s.projects);
+  const initChecklistForProject = useOnboardingStore((s) => s.initChecklistForProject);
+  const checklistItems = useOnboardingStore((s) => s.checklistItems);
+  const masterChecklist = useMasterStore((s) => s.checklistItems);
+  const postSalesLabels = useMemo(
+    () => postSalesLabelsFromCatalog(masterChecklist),
+    [masterChecklist],
+  );
   const addProject = useProjectStore((s) => s.addProject);
   const updateProject = useProjectStore((s) => s.updateProject);
   const deleteProject = useProjectStore((s) => s.deleteProject);
@@ -333,6 +388,17 @@ function PostSalesModulePage({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const projectIds = rawProjects
+    .filter((project) => project.companyId === companyId)
+    .map((project) => project.id)
+    .join("|");
+
+  useEffect(() => {
+    if (!projectIds) return;
+    for (const id of projectIds.split("|")) initChecklistForProject(id);
+  }, [projectIds, initChecklistForProject]);
 
   const companyFormOptions = useMemo(
     () => [{ id: companyId, name: companyName, city: "—" }],
@@ -369,159 +435,162 @@ function PostSalesModulePage({
     });
   }
 
+  function openChecklist(projectId: string) {
+    navigate({
+      to: "/projects/$projectId",
+      params: { projectId },
+      search: { tab: "onboarding" },
+    });
+  }
+
   return (
-    <PageWrap>
-      <Breadcrumbs
-        items={[
-          { label: "Companies", to: "/companies" },
-          { label: companyName, to: "/companies/$companyId", params: { companyId } },
-          { label: "Post Sales" },
-        ]}
-      />
-      <PageHeader
-        title="Post Sales"
-        subtitle={`${companyName} · checklist progress ${progress}%`}
-        actions={
-          <Button className="gap-1.5 bg-primary" onClick={openCreate}>
+    <PageWrap className="ps-canvas">
+      <div className="ps-page">
+        <nav className="ps-crumbs ps-rise" aria-label="Breadcrumb">
+          <Link to="/companies">Companies</Link>
+          <ChevronRight className="h-3.5 w-3.5" />
+          <Link to="/companies/$companyId" params={{ companyId }}>
+            {companyName}
+          </Link>
+          <ChevronRight className="h-3.5 w-3.5" />
+          <span data-current="true">Post Sales</span>
+        </nav>
+
+        <header className="ps-head ps-rise">
+          <h1 className="ps-title">Post Sales</h1>
+          <button type="button" className="ps-btn" onClick={openCreate}>
             <Plus className="h-4 w-4" /> Add Project
-          </Button>
-        }
-      />
+          </button>
+        </header>
 
-      <div className="card-soft mb-4 p-4">
-        <div className="mb-1 flex justify-between text-xs text-muted-foreground">
-          <span>Post Sales progress (onboarding checklist)</span>
-          <span>{progress}%</span>
-        </div>
-        <ProgressBar value={progress} />
-      </div>
-
-      {projects.length === 0 ? (
-        <EmptyState
-          title="No projects under Post Sales yet"
-          description="Add a project to start the onboarding checklist workflow."
-          actionLabel="+ Add Project"
-          onAction={openCreate}
-        />
-      ) : (
-        <>
-          <div className="space-y-2.5 md:hidden">
-            {projects.map((p) => (
-              <div
-                key={p.id}
-                role="button"
-                tabIndex={0}
-                className="rounded-xl border border-border bg-card p-3.5 active:bg-muted/50"
-                onClick={() =>
-                  navigate({
-                    to: "/projects/$projectId",
-                    params: { projectId: p.id },
-                    search: { tab: "onboarding" },
-                  })
-                }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    navigate({
-                      to: "/projects/$projectId",
-                      params: { projectId: p.id },
-                      search: { tab: "onboarding" },
-                    });
-                  }
-                }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-medium">{p.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {p.type} · {p.city || "No city"}
-                    </div>
-                  </div>
-                  <span className="text-xs text-muted-foreground">
-                    {p.checklistDone}/{p.checklistTotal}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <ProgressBar value={p.progress} className="flex-1" />
-                  <span className="text-xs text-muted-foreground">{p.progress}%</span>
-                </div>
-                <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-2 text-xs text-muted-foreground">
-                  <span>{formatRelativeTime(p.updatedAt)}</span>
-                  <div onClick={(e) => e.stopPropagation()} className="flex gap-1">
-                    <Button size="icon" variant="ghost" onClick={() => openEdit(p)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => {
-                        setDeleting(p);
-                        setDeleteOpen(true);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ))}
+        <section className="ps-card ps-rise ps-rise-2" aria-label="Onboarding progress">
+          <div className="ps-card-top">
+            <span className="ps-card-label">Post Sales progress (onboarding checklist)</span>
+            <span className={`ps-pct ${toneFor(progress)}`}>{progress}%</span>
           </div>
-          <div className="card-soft hidden overflow-hidden md:block">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/60 text-xs text-muted-foreground">
+          <PsMeter value={progress} hero />
+        </section>
+
+        {projects.length === 0 ? (
+          <div className="ps-card ps-empty ps-rise ps-rise-3">
+            <h2>No projects under Post Sales yet</h2>
+            <p>Add a project to start the onboarding checklist workflow.</p>
+            <button type="button" className="ps-btn" onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Add Project
+            </button>
+          </div>
+        ) : (
+          <div className="ps-rise ps-rise-3" style={{ overflowX: "auto" }}>
+            <table className="ps-table">
+              <thead>
                 <tr>
-                  <th className="px-4 py-2 text-left">Project Name</th>
-                  <th className="px-4 py-2 text-left">Progress</th>
-                  <th className="px-4 py-2 text-left">Checklist</th>
-                  <th className="px-4 py-2 text-left">Updated</th>
-                  <th className="px-4 py-2" />
+                  <th>Project Name</th>
+                  <th>Progress</th>
+                  <th>Checklist</th>
+                  <th>Updated</th>
+                  <th className="is-end">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {projects.map((p) => (
-                  <tr
-                    key={p.id}
-                    className="cursor-pointer border-t hover:bg-muted/40"
-                    onClick={() =>
-                      navigate({
-                        to: "/projects/$projectId",
-                        params: { projectId: p.id },
-                        search: { tab: "onboarding" },
-                      })
-                    }
-                  >
-                    <td className="px-4 py-3 font-medium">{p.name}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <ProgressBar value={p.progress} className="w-24" />
-                        <span className="text-xs text-muted-foreground">{p.progress}%</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {p.checklistDone}/{p.checklistTotal}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">{formatRelativeTime(p.updatedAt)}</td>
-                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <Button size="icon" variant="ghost" onClick={() => openEdit(p)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => {
-                          setDeleting(p);
-                          setDeleteOpen(true);
-                        }}
+                {projects.map((p) => {
+                  const open = expandedId === p.id;
+                  const milestones = checklistItems.filter((item) => {
+                    if (item.projectId !== p.id || item.notApplicable) return false;
+                    if (!postSalesLabels) return isPostSalesChecklistSection(item.section);
+                    return postSalesLabels.get(item.section)?.includes(item.label) ?? false;
+                  });
+                  const complete = p.checklistTotal > 0 && p.checklistDone >= p.checklistTotal;
+                  return (
+                    <Fragment key={p.id}>
+                      <tr
+                        className={open ? "ps-row is-open" : "ps-row"}
+                        onClick={() => setExpandedId(open ? null : p.id)}
                       >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                        <td>
+                          <div className="ps-name">
+                            <ChevronRight className="ps-chevron h-4 w-4" />
+                            {p.name}
+                          </div>
+                          <div className="ps-meta">
+                            {p.type}
+                            {p.city ? ` • ${p.city}` : ""}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="ps-progress-cell">
+                            <PsMeter value={p.progress} />
+                            <span className={`ps-pct ps-pct-sm ${toneFor(p.progress)}`}>{p.progress}%</span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={complete ? "ps-pill is-done" : "ps-pill"}>
+                            {p.checklistDone}/{p.checklistTotal}
+                          </span>
+                        </td>
+                        <td className="ps-updated">{formatRelativeTime(p.updatedAt)}</td>
+                        <td className="is-end" onClick={(e) => e.stopPropagation()}>
+                          <button type="button" className="ps-icon-btn" aria-label={`Edit ${p.name}`} onClick={() => openEdit(p)}>
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            className="ps-icon-btn is-danger"
+                            aria-label={`Delete ${p.name}`}
+                            onClick={() => {
+                              setDeleting(p);
+                              setDeleteOpen(true);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                      {open ? (
+                        <tr className="ps-expand">
+                          <td colSpan={5}>
+                            <div className="ps-expand-panel">
+                              <div className="ps-expand-head">
+                                <span>Onboarding milestones</span>
+                                <button type="button" className="ps-expand-link" onClick={() => openChecklist(p.id)}>
+                                  Open full checklist
+                                </button>
+                              </div>
+                              {milestones.length === 0 ? (
+                                <p className="ps-meta">Checklist lines appear here once this project’s onboarding list is ready.</p>
+                              ) : (
+                                milestoneGroups(milestones).map((group) => (
+                                  <div key={group.section}>
+                                    <div className="ps-section-label">{group.section.replace(/-/g, " ")}</div>
+                                    <div className="ps-check-list">
+                                      {group.items.map((item) => {
+                                        const checked = isChecklistItemComplete(item);
+                                        return (
+                                          <label key={item.id} className="ps-check" onClick={(e) => e.stopPropagation()}>
+                                            <input
+                                              type="checkbox"
+                                              checked={checked}
+                                              onChange={(e) => setMilestoneDone(item, e.target.checked)}
+                                            />
+                                            <span>{item.label}</span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-        </>
-      )}
+        )}
+      </div>
 
       <ProjectFormModal
         open={modalOpen}
@@ -533,6 +602,7 @@ function PostSalesModulePage({
         editing={editing}
         defaultCompanyId={companyId}
         onSave={onSaveProject}
+        presentation="drawer"
       />
 
       <ConfirmDeleteDialog
