@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode }
 import {
   DesignTicketDateField,
   DesignTicketFilterField,
-  DesignTicketSelect,
+  DesignTicketMultiSelect,
 } from "@/components/design-ticket/design-ticket-fields";
 import { inDateRange } from "@/components/list-toolbar";
 import { Button } from "@/components/ui/button";
@@ -40,27 +40,27 @@ const STATUS_SERIES: {
   { key: "closed", swatch: "aa-seg-closed", stroke: "var(--text-muted)" },
 ];
 
-type SignOffFilter = "all" | "yes" | "no";
-type StatusFilter = "all" | CrmAccount["status"];
+type SignOffValue = "yes" | "no";
+type ListKey = "support1" | "sales" | "region" | "status" | "signOff";
 
 type Filters = {
   dateFrom: string;
   dateTo: string;
-  support1: string;
-  sales: string;
-  region: string;
-  status: StatusFilter;
-  signOff: SignOffFilter;
+  support1: string[];
+  sales: string[];
+  region: string[];
+  status: CrmAccount["status"][];
+  signOff: SignOffValue[];
 };
 
 const DEFAULT_FILTERS: Filters = {
   dateFrom: "",
   dateTo: "",
-  support1: "all",
-  sales: "all",
-  region: "all",
-  status: "all",
-  signOff: "all",
+  support1: [],
+  sales: [],
+  region: [],
+  status: [],
+  signOff: [],
 };
 
 type GroupRow = { name: string; total: number } & Partial<Record<CrmAccount["status"], number>>;
@@ -72,6 +72,14 @@ function labelOrUnassigned(value?: string | null) {
 
 function nameToFilter(name: string) {
   return name === "Unassigned" ? "unassigned" : name;
+}
+
+function includesSelection(selected: string[], actual: string) {
+  return selected.length === 0 || selected.includes(actual);
+}
+
+function toggleList(selected: string[], value: string) {
+  return selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value];
 }
 
 function uniqueNames(values: string[]) {
@@ -177,35 +185,18 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
   );
 
   const filtered = useMemo(() => {
+    const wantYes = filters.signOff.includes("yes");
+    const wantNo = filters.signOff.includes("no");
     return rows.filter((row) => {
       if (!inDateRange(row.startDate, filters.dateFrom, filters.dateTo)) return false;
-      if (filters.support1 === "unassigned" && row.supportManager1?.trim()) return false;
-      if (
-        filters.support1 !== "all" &&
-        filters.support1 !== "unassigned" &&
-        labelOrUnassigned(row.supportManager1) !== filters.support1
-      ) {
-        return false;
+      if (!includesSelection(filters.support1, nameToFilter(labelOrUnassigned(row.supportManager1)))) return false;
+      if (!includesSelection(filters.sales, nameToFilter(labelOrUnassigned(row.salesManagerName)))) return false;
+      if (!includesSelection(filters.region, nameToFilter(labelOrUnassigned(row.region)))) return false;
+      if (!includesSelection(filters.status, row.status)) return false;
+      if (wantYes !== wantNo) {
+        if (wantYes && !row.signOffUploadedAt) return false;
+        if (wantNo && row.signOffUploadedAt) return false;
       }
-      if (filters.sales === "unassigned" && row.salesManagerName?.trim()) return false;
-      if (
-        filters.sales !== "all" &&
-        filters.sales !== "unassigned" &&
-        labelOrUnassigned(row.salesManagerName) !== filters.sales
-      ) {
-        return false;
-      }
-      if (filters.region === "unassigned" && row.region?.trim()) return false;
-      if (
-        filters.region !== "all" &&
-        filters.region !== "unassigned" &&
-        labelOrUnassigned(row.region) !== filters.region
-      ) {
-        return false;
-      }
-      if (filters.status !== "all" && row.status !== filters.status) return false;
-      if (filters.signOff === "yes" && !row.signOffUploadedAt) return false;
-      if (filters.signOff === "no" && row.signOffUploadedAt) return false;
       return true;
     });
   }, [filters, rows]);
@@ -242,100 +233,119 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
     value: filtered.filter((row) => row.status === series.key).length,
   })).filter((series) => series.value > 0);
 
-  const chips: { key: keyof Filters; label: string }[] = [];
-  if (filters.region !== "all") {
+  function toggleIn(key: ListKey, value: string) {
+    setFilters((current) => ({ ...current, [key]: toggleList(current[key], value) }));
+  }
+
+  const chips: { id: string; label: string; remove: () => void }[] = [];
+  const named: { key: "region" | "sales" | "support1"; title: string }[] = [
+    { key: "region", title: "Region" },
+    { key: "sales", title: "Sales manager" },
+    { key: "support1", title: "Support 1" },
+  ];
+  for (const field of named) {
+    for (const value of filters[field.key]) {
+      chips.push({
+        id: `${field.key}:${value}`,
+        label: `${field.title}: ${value === "unassigned" ? "Unassigned" : value}`,
+        remove: () => toggleIn(field.key, value),
+      });
+    }
+  }
+  for (const value of filters.status) {
     chips.push({
-      key: "region",
-      label: `Region: ${filters.region === "unassigned" ? "Unassigned" : filters.region}`,
+      id: `status:${value}`,
+      label: `Status: ${statusLabel(value)}`,
+      remove: () => toggleIn("status", value),
     });
   }
-  if (filters.sales !== "all") {
+  for (const value of filters.signOff) {
     chips.push({
-      key: "sales",
-      label: `Sales manager: ${filters.sales === "unassigned" ? "Unassigned" : filters.sales}`,
+      id: `signOff:${value}`,
+      label: `Sign-off: ${value === "yes" ? "Yes" : "No"}`,
+      remove: () => toggleIn("signOff", value),
     });
   }
-  if (filters.support1 !== "all") {
+  if (filters.dateFrom) {
     chips.push({
-      key: "support1",
-      label: `Support 1: ${filters.support1 === "unassigned" ? "Unassigned" : filters.support1}`,
+      id: "dateFrom",
+      label: `Start from: ${filters.dateFrom}`,
+      remove: () => patch({ dateFrom: "" }),
     });
   }
-  if (filters.status !== "all") chips.push({ key: "status", label: `Status: ${statusLabel(filters.status)}` });
-  if (filters.signOff !== "all") {
-    chips.push({ key: "signOff", label: `Sign-off: ${filters.signOff === "yes" ? "Yes" : "No"}` });
+  if (filters.dateTo) {
+    chips.push({
+      id: "dateTo",
+      label: `Start to: ${filters.dateTo}`,
+      remove: () => patch({ dateTo: "" }),
+    });
   }
-  if (filters.dateFrom) chips.push({ key: "dateFrom", label: `Start from: ${filters.dateFrom}` });
-  if (filters.dateTo) chips.push({ key: "dateTo", label: `Start to: ${filters.dateTo}` });
 
   const datesActive = Boolean(filters.dateFrom || filters.dateTo);
-
-  function clearChip(key: keyof Filters) {
-    if (key === "dateFrom" || key === "dateTo") patch({ [key]: "" });
-    else if (key === "signOff") patch({ signOff: "all" });
-    else if (key === "status") patch({ status: "all" });
-    else if (key === "region") patch({ region: "all" });
-    else if (key === "sales") patch({ sales: "all" });
-    else patch({ support1: "all" });
-  }
+  const regionChoices = [
+    ...(rows.some((row) => !row.region?.trim()) ? [{ value: "unassigned", label: "Unassigned" }] : []),
+    ...regionOptions.map((name) => ({ value: name, label: name })),
+  ];
+  const salesChoices = [
+    ...(rows.some((row) => !row.salesManagerName?.trim()) ? [{ value: "unassigned", label: "Unassigned" }] : []),
+    ...salesOptions.map((name) => ({ value: name, label: name })),
+  ];
+  const supportChoices = [
+    ...(rows.some((row) => !row.supportManager1?.trim()) ? [{ value: "unassigned", label: "Unassigned" }] : []),
+    ...supportOptions.map((name) => ({ value: name, label: name })),
+  ];
 
   return (
     <div className="aa-page">
       <div className="aa-filters">
         <DesignTicketFilterField label="Region" compact className="aa-field">
-          <DesignTicketSelect
+          <DesignTicketMultiSelect
             compact
-            value={filters.region}
+            values={filters.region}
             onChange={(region) => patch({ region })}
-            options={[
-              { value: "all", label: "All regions" },
-              { value: "unassigned", label: "Unassigned" },
-              ...regionOptions.map((name) => ({ value: name, label: name })),
-            ]}
+            placeholder="All regions"
+            searchPlaceholder="Search regions…"
+            options={regionChoices}
           />
         </DesignTicketFilterField>
         <DesignTicketFilterField label="Sales manager" compact className="aa-field">
-          <DesignTicketSelect
+          <DesignTicketMultiSelect
             compact
-            value={filters.sales}
+            values={filters.sales}
             onChange={(sales) => patch({ sales })}
-            options={[
-              { value: "all", label: "All sales managers" },
-              { value: "unassigned", label: "Unassigned" },
-              ...salesOptions.map((name) => ({ value: name, label: name })),
-            ]}
+            placeholder="All sales managers"
+            searchPlaceholder="Search sales managers…"
+            options={salesChoices}
           />
         </DesignTicketFilterField>
         <DesignTicketFilterField label="Support 1" compact className="aa-field">
-          <DesignTicketSelect
+          <DesignTicketMultiSelect
             compact
-            value={filters.support1}
+            values={filters.support1}
             onChange={(support1) => patch({ support1 })}
-            options={[
-              { value: "all", label: "All support 1" },
-              { value: "unassigned", label: "Unassigned" },
-              ...supportOptions.map((name) => ({ value: name, label: name })),
-            ]}
+            placeholder="All support 1"
+            searchPlaceholder="Search support…"
+            options={supportChoices}
           />
         </DesignTicketFilterField>
         <DesignTicketFilterField label="Status" compact className="aa-field">
-          <DesignTicketSelect
+          <DesignTicketMultiSelect
             compact
-            value={filters.status}
-            onChange={(status) => patch({ status: status as StatusFilter })}
-            options={[
-              { value: "all", label: "All statuses" },
-              ...statusOptions.map((series) => ({ value: series.key, label: statusLabel(series.key) })),
-            ]}
+            values={filters.status}
+            onChange={(status) => patch({ status: status as CrmAccount["status"][] })}
+            placeholder="All statuses"
+            searchPlaceholder="Search statuses…"
+            options={statusOptions.map((series) => ({ value: series.key, label: statusLabel(series.key) }))}
           />
         </DesignTicketFilterField>
         <DesignTicketFilterField label="Sign-off" compact className="aa-field">
-          <DesignTicketSelect
+          <DesignTicketMultiSelect
             compact
-            value={filters.signOff}
-            onChange={(signOff) => patch({ signOff: signOff as SignOffFilter })}
+            values={filters.signOff}
+            onChange={(signOff) => patch({ signOff: signOff as SignOffValue[] })}
+            placeholder="Yes and no"
+            searchPlaceholder="Search…"
             options={[
-              { value: "all", label: "Yes and no" },
               { value: "yes", label: "Yes" },
               { value: "no", label: "No" },
             ]}
@@ -381,12 +391,12 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
       {chips.length > 0 ? (
         <div className="aa-chips">
           {chips.map((chip) => (
-            <span key={chip.key} className="aa-chip">
+            <span key={chip.id} className="aa-chip">
               {chip.label}
               <button
                 type="button"
                 aria-label={`Remove ${chip.label}`}
-                onClick={() => clearChip(chip.key)}
+                onClick={chip.remove}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -423,7 +433,7 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
           yes={signOffYes}
           no={signOffNo}
           active={filters.signOff}
-          onSelect={(signOff) => patch({ signOff })}
+          onToggle={(value) => toggleIn("signOff", value)}
         />
       </div>
 
@@ -433,7 +443,7 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
           total={filtered.length}
           slices={statusMix}
           active={filters.status}
-          onSelect={(status) => patch({ status: filters.status === status ? "all" : status })}
+          onSelect={(status) => toggleIn("status", status)}
         />
       </div>
 
@@ -448,10 +458,7 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
           rows={byRegion}
           total={filtered.length}
           active={filters.region}
-          onSelect={(name) => {
-            const next = nameToFilter(name);
-            patch({ region: filters.region === next ? "all" : next });
-          }}
+          onSelect={(name) => toggleIn("region", nameToFilter(name))}
         />
       </section>
     </div>
@@ -618,7 +625,7 @@ function RegionChart({
 }: {
   rows: { name: string; value: number }[];
   total: number;
-  active: string;
+  active: string[];
   onSelect: (name: string) => void;
 }) {
   const reduced = useReducedMotion();
@@ -630,7 +637,7 @@ function RegionChart({
     <div className="aa-chart" ref={tip.ref} onMouseLeave={tip.hide}>
       <div className="aa-rows">
         {rows.map((row) => {
-          const selected = active === nameToFilter(row.name);
+          const selected = active.includes(nameToFilter(row.name));
           return (
             <button
               key={row.name}
@@ -681,12 +688,12 @@ function SignOffCard({
   yes,
   no,
   active,
-  onSelect,
+  onToggle,
 }: {
   yes: number;
   no: number;
-  active: SignOffFilter;
-  onSelect: (value: SignOffFilter) => void;
+  active: SignOffValue[];
+  onToggle: (value: SignOffValue) => void;
 }) {
   const reduced = useReducedMotion();
   const yesShown = useCountUp(yes);
@@ -717,18 +724,18 @@ function SignOffCard({
         <div className="aa-signoff-grid">
           <button
             type="button"
-            className={cn("aa-signoff-card", active === "yes" && "is-yes")}
-            aria-pressed={active === "yes"}
-            onClick={() => onSelect(active === "yes" ? "all" : "yes")}
+            className={cn("aa-signoff-card", active.includes("yes") && "is-yes")}
+            aria-pressed={active.includes("yes")}
+            onClick={() => onToggle("yes")}
           >
             <small>Yes</small>
             <b>{formatCount(yesShown)}</b>
           </button>
           <button
             type="button"
-            className={cn("aa-signoff-card", active === "no" && "is-no")}
-            aria-pressed={active === "no"}
-            onClick={() => onSelect(active === "no" ? "all" : "no")}
+            className={cn("aa-signoff-card", active.includes("no") && "is-no")}
+            aria-pressed={active.includes("no")}
+            onClick={() => onToggle("no")}
           >
             <small>No</small>
             <b>{formatCount(noShown)}</b>
@@ -748,7 +755,7 @@ function StatusMixCard({
 }: {
   total: number;
   slices: { key: CrmAccount["status"]; label: string; value: number; stroke: string }[];
-  active: StatusFilter;
+  active: CrmAccount["status"][];
   onSelect: (status: CrmAccount["status"]) => void;
 }) {
   const [hover, setHover] = useState<CrmAccount["status"] | null>(null);
@@ -819,8 +826,8 @@ function StatusMixCard({
             <button
               key={slice.key}
               type="button"
-              className={cn(active === slice.key && "is-on")}
-              aria-pressed={active === slice.key}
+              className={cn(active.includes(slice.key) && "is-on")}
+              aria-pressed={active.includes(slice.key)}
               onMouseEnter={() => setHover(slice.key)}
               onMouseLeave={() => setHover(null)}
               onClick={() => onSelect(slice.key)}
