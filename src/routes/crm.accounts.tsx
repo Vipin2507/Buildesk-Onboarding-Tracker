@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeftRight,
   CalendarRange,
@@ -985,7 +985,7 @@ function CrmAccountsPage() {
 
   return (
     <PageWrap compact flushTop>
-      <div className="mb-0 border-b border-border pb-2 pt-1">
+      <div className="pt-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <h1 className="text-base font-medium tracking-tight">CRM Accounts</h1>
@@ -996,7 +996,7 @@ function CrmAccountsPage() {
             </p>
           </div>
           <PhoneToolbar
-            className="max-md:w-full"
+            className="ml-auto max-md:w-full"
             moreLabel="More account actions"
             primary={
               pageTab === "analysis" ? (
@@ -1099,7 +1099,11 @@ function CrmAccountsPage() {
           </PhoneToolbar>
         </div>
 
-        <div className="mt-2 flex gap-4" role="tablist" aria-label="Accounts views">
+        <div
+          className="mt-3 flex items-end gap-6 border-b border-border"
+          role="tablist"
+          aria-label="Accounts views"
+        >
           {(
             [
               { id: "list", label: "Accounts List" },
@@ -1115,20 +1119,34 @@ function CrmAccountsPage() {
                 aria-selected={active}
                 onClick={() => setPageTab(tab.id)}
                 className={cn(
-                  "-mb-2 border-b-2 pb-1.5 text-sm transition-colors",
-                  active
-                    ? "border-primary font-medium text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
+                  "relative -mb-px pb-2 text-sm leading-none transition-colors",
+                  active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {tab.label}
+                {active ? (
+                  <motion.span
+                    layoutId="crm-accounts-view-tab"
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
+                    transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                ) : null}
               </button>
             );
           })}
         </div>
+      </div>
 
-        {pageTab === "list" ? (
-        <div className="mt-2 flex items-stretch gap-1.5">
+      <AnimatePresence mode="wait" initial={false}>
+      {pageTab === "list" ? (
+      <motion.div
+        key="list"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="mt-2.5 flex items-stretch gap-1.5">
           <div
             role="tablist"
             aria-label="Account filters"
@@ -1178,10 +1196,7 @@ function CrmAccountsPage() {
             </span>
           </div>
         </div>
-        ) : null}
-      </div>
 
-      {pageTab === "list" ? (
       <div className="-mx-3 sm:-mx-4 lg:-mx-5">
         <div className="px-3 sm:px-4 lg:px-5">
           <DesignTicketFilterBar
@@ -1744,9 +1759,19 @@ function CrmAccountsPage() {
           )}
         </div>
       </div>
+      </motion.div>
       ) : (
-        <CrmAccountAnalysis rows={rows} />
+        <motion.div
+          key="analysis"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <CrmAccountAnalysis rows={rows} />
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <CrmAccountWhatsappSyncModal
         open={whatsappSyncOpen}
