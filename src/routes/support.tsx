@@ -78,6 +78,7 @@ import {
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { usePermissions } from "@/hooks/use-permissions";
 import { inDateRange } from "@/components/list-toolbar";
+import { isCrmTicket } from "@/lib/crm-tickets";
 import { isTicketOpen } from "@/lib/tickets";
 import {
   matchesSupportKpiFilter,
@@ -89,6 +90,7 @@ import {
 import { formatDate } from "@/lib/utils";
 import {
   useTicketStore,
+  useCrmAccountStore,
   useCompanyStore,
   useEmployeeStore,
   useProjectStore,
@@ -139,7 +141,12 @@ function SupportListPage() {
   const tableRef = useRef<HTMLDivElement>(null);
 
   const currentUser = useCurrentUser();
-  const tickets = useTicketStore((s) => s.tickets);
+  const allTickets = useTicketStore((s) => s.tickets);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
+  const tickets = useMemo(
+    () => allTickets.filter((ticket) => !isCrmTicket(ticket)),
+    [allTickets, crmAccounts],
+  );
   const addTicket = useTicketStore((s) => s.addTicket);
   const updateTicket = useTicketStore((s) => s.updateTicket);
   const deleteTicket = useTicketStore((s) => s.deleteTicket);

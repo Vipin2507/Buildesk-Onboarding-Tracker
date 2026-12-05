@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { MODULE_CATALOG, normalizeCompanyModules } from "@/data/module-catalog";
 import type { ModuleKey } from "@/types";
 import { calcChecklistProgress, isChecklistItemComplete } from "@/lib/checklist";
+import { isCrmTicket } from "@/lib/crm-tickets";
 import { isCompanyModulesAllLive } from "@/lib/module-progress";
 import {
   matchesPostSalesChecklist,
@@ -15,6 +16,7 @@ import { useOnboardingStore } from "./useOnboardingStore";
 import { useProjectProgressStore } from "./useProjectProgressStore";
 import { useProjectStore } from "./useProjectStore";
 import { usePostSalesStore } from "./usePostSalesStore";
+import { useCrmAccountStore } from "./useCrmAccountStore";
 import { useTicketStore } from "./useTicketStore";
 import { useEmployeeStore } from "./useEmployeeStore";
 import { useUserStore } from "./useUserStore";
@@ -271,6 +273,7 @@ export function useCompanyWithComputed(companyId: string) {
 export function useDashboardKpis() {
   const companies = useCompanyStore((s) => s.companies);
   const tickets = useTicketStore((s) => s.tickets);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
   const postSalesProjects = usePostSalesStore((s) => s.projects);
   const progressByProject = useProjectProgressStore((s) => s.byProjectId);
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
@@ -300,7 +303,7 @@ export function useDashboardKpis() {
       return { ...c, progress, computedStatus, isLive: live };
     });
 
-    const openTickets = tickets.filter((t) => isTicketOpen(t)).length;
+    const openTickets = tickets.filter((t) => isTicketOpen(t) && !isCrmTicket(t)).length;
     const today = new Date().toISOString().slice(0, 10);
     const openFollowUps = followUpTasks.filter((t) =>
       ["open", "in_progress", "blocked", "overdue"].includes(t.status),
@@ -342,6 +345,7 @@ export function useDashboardKpis() {
   }, [
     companies,
     tickets,
+    crmAccounts,
     postSalesProjects,
     progressByProject,
     checklistItems,

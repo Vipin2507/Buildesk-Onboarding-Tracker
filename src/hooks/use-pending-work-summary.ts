@@ -3,11 +3,13 @@ import { useMemo } from "react";
 import {
   useClientVisitStore,
   useCompanyStore,
+  useCrmAccountStore,
   useOnboardingStore,
   useProjectStore,
   useErpTaskStore,
   useTicketStore,
 } from "@/stores";
+import { isCrmTicket } from "@/lib/crm-tickets";
 import { isTicketOpen } from "@/lib/tickets";
 import type { FollowUpTask } from "@/types";
 
@@ -37,7 +39,7 @@ export function buildPendingWorkItems(input: {
   const rows: PendingWorkItem[] = [];
 
   for (const ticket of tickets) {
-    if (!isTicketOpen(ticket)) continue;
+    if (!isTicketOpen(ticket) || isCrmTicket(ticket)) continue;
     const company = companies.find((c) => c.id === ticket.companyId);
     rows.push({
       id: ticket.id,
@@ -110,6 +112,7 @@ export function buildPendingWorkItems(input: {
 
 export function usePendingWorkSummary() {
   const tickets = useTicketStore((s) => s.tickets);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
   const tasks = useErpTaskStore((s) => s.tasks);
   const checklist = useOnboardingStore((s) => s.checklistItems);
   const visits = useClientVisitStore((s) => s.visits);
@@ -148,5 +151,5 @@ export function usePendingWorkSummary() {
       overdue,
       dueToday,
     };
-  }, [tickets, tasks, checklist, visits, projects, companies]);
+  }, [tickets, crmAccounts, tasks, checklist, visits, projects, companies]);
 }

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import { getChecklistPhaseBucket, summarizeChecklistPhases } from "@/lib/checklist";
 import type { ChecklistPhaseBucket } from "@/lib/checklist";
+import { filterErpDesignTickets, isCrmTicket } from "@/lib/crm-tickets";
 import { isTicketOpen } from "@/lib/tickets";
 import { getDaysUntilExpiry, getRenewalUrgency } from "@/stores/useRenewalStore";
 import { useCompanyStore } from "./useCompanyStore";
@@ -12,6 +13,8 @@ import { useProjectProgressStore } from "./useProjectProgressStore";
 import { useTicketStore } from "./useTicketStore";
 import { useErpTaskStore } from "./useErpTaskStore";
 import { useClientVisitStore } from "./useClientVisitStore";
+import { useCompanyPortalStore } from "./useCompanyPortalStore";
+import { useCrmAccountStore } from "./useCrmAccountStore";
 import { useDesignTicketStore } from "./useDesignTicketStore";
 import { useDashboardKpis } from "./selectors";
 import { isDesignTicketActive } from "./design-ticket-selectors";
@@ -110,6 +113,8 @@ export function useDashboardOverview() {
   const followUpTasks = useErpTaskStore((s) => s.tasks);
   const clientVisits = useClientVisitStore((s) => s.visits);
   const designTickets = useDesignTicketStore((s) => s.tickets);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
+  const portalAccess = useCompanyPortalStore((s) => s.access);
 
   void usePostSalesStore((s) => s.projects);
   void useProjectProgressStore((s) => s.byProjectId);
@@ -148,7 +153,10 @@ export function useDashboardOverview() {
       .filter((c) => c.urgency === "upcoming" || c.urgency === "urgent")
       .sort((a, b) => a.daysLeft - b.daysLeft);
 
-    const openDesignTickets = designTickets.filter((t) => isDesignTicketActive(t.status));
+    const erpSupportTickets = tickets.filter((t) => !isCrmTicket(t));
+    const openDesignTickets = filterErpDesignTickets(designTickets).filter((t) =>
+      isDesignTicketActive(t.status),
+    );
 
     function getChecklistGroups(phase: ChecklistPhaseBucket) {
       return groupChecklistByCompanyProject(checklistRows.filter((r) => r.phase === phase));
@@ -167,7 +175,7 @@ export function useDashboardOverview() {
         case "support_tickets":
           return {
             kind: "support_tickets" as const,
-            tickets: tickets.filter((t) => isTicketOpen(t)),
+            tickets: erpSupportTickets.filter((t) => isTicketOpen(t)),
           };
         case "design_tickets":
           return { kind: "design_tickets" as const, tickets: openDesignTickets };
@@ -230,6 +238,8 @@ export function useDashboardOverview() {
     followUpTasks,
     clientVisits,
     designTickets,
+    crmAccounts,
+    portalAccess,
   ]);
 }
 

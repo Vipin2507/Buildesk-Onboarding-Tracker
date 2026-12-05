@@ -23,7 +23,8 @@ import {
   DESIGN_TICKET_PRIORITY_LABEL,
   DESIGN_TICKET_STATUS_LABEL,
 } from "@/types/design-ticket";
-import { useCompanyStore, useDesignTicketStore, useEmployeeStore, useActiveUsers, useCurrentUser, useDesignTicketHighlights } from "@/stores";
+import { filterErpDesignTickets } from "@/lib/crm-tickets";
+import { useCompanyPortalStore, useCompanyStore, useCrmAccountStore, useDesignTicketStore, useEmployeeStore, useActiveUsers, useCurrentUser, useDesignTicketHighlights } from "@/stores";
 import type { DesignTicketPriority, DesignTicketStatus } from "@/types/design-ticket";
 
 import {
@@ -139,14 +140,20 @@ function TicketRowActions({
 
 export function SupportClientTicketsSection() {
   const navigate = useNavigate();
-  const tickets = useDesignTicketStore((s) => s.tickets);
+  const allTickets = useDesignTicketStore((s) => s.tickets);
+  const companies = useCompanyStore((s) => s.companies);
+  const portalAccess = useCompanyPortalStore((s) => s.access);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
+  const tickets = useMemo(
+    () => filterErpDesignTickets(allTickets),
+    [allTickets, companies, portalAccess, crmAccounts],
+  );
   const deleteTicket = useDesignTicketStore((s) => s.deleteTicket);
   const updateStatus = useDesignTicketStore((s) => s.updateStatus);
   const updatePriority = useDesignTicketStore((s) => s.updatePriority);
   const assignTicket = useDesignTicketStore((s) => s.assignTicket);
   const highlights = useDesignTicketHighlights();
 
-  const companies = useCompanyStore((s) => s.companies);
   const employees = useEmployeeStore((s) => s.employees);
   const users = useActiveUsers();
 
