@@ -1,88 +1,125 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import {
-  Archive,
-  CheckCircle2,
-  Clock,
-  LifeBuoy,
-  Link2,
-  MoreHorizontal,
-  Plus,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
+import { Eye, Headset, Link2, MoreHorizontal, Plus, Search, UserRoundPlus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
-import { EmptyState } from "@/components/empty-state";
-import { ConfirmDeleteDialog } from "@/components/entity-form-modal";
+import { CrmTicketPreviewSheet } from "@/components/crm/tickets/crm-ticket-preview-sheet";
+import { CrmTicketsAnalytics } from "@/components/crm/tickets/crm-tickets-analytics";
 import {
-  DesignTicketPriorityChip,
-  DesignTicketStatusPill,
+  TICKET_AGING_DAYS,
+  daysOpenForTicket,
+  formatDaysOpen,
+  matchesTicketKpi,
+  personInitials,
+  priorityDotClass,
+  statusPillClass,
+  ticketCategoryLabel,
+  ticketCategoryStyle,
+  type TicketKpiFilter,
+} from "@/components/crm/tickets/crm-tickets-format";
+import { CrmTicketsKpiCards } from "@/components/crm/tickets/crm-tickets-kpi-cards";
+import {
   DESIGN_TICKET_PRIORITIES,
   DESIGN_TICKET_STATUSES,
 } from "@/components/design-ticket/design-ticket-chips";
 import {
-  DesignTicketDateField,
   DesignTicketFilterField,
   DesignTicketSelect,
 } from "@/components/design-ticket/design-ticket-fields";
 import {
-  DesignTicketInfoBanner,
   DesignTicketFilterBar,
-  DesignTicketKpiGrid,
-  DesignTicketPageHeader,
-  DesignTicketSection,
   InternalTicketsNav,
+  TICKET_EASE,
+  ticketPageVariants,
+  ticketSectionVariants,
 } from "@/components/design-ticket/design-ticket-shared";
-import { TicketCreateDialog } from "@/components/tickets/ticket-create-dialog";
+import { EmptyState } from "@/components/empty-state";
 import { PageWrap } from "@/components/page-header";
+import { TicketCreateDialog } from "@/components/tickets/ticket-create-dialog";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { inDateRange } from "@/components/list-toolbar";
-import {
-  matchesTicketKpiFilter,
-  ticketsSearchSchema,
-  ticketKpiFilterLabel,
-  type TicketKpiFilter,
-} from "@/lib/ticket-tracking";
+import { useSessionFilterState } from "@/hooks/use-session-filter";
+import { crmSalesManagerNamesMatch } from "@/lib/crm-account-access";
 import { filterErpDesignTickets } from "@/lib/crm-tickets";
-import { formatDate } from "@/lib/utils";
+import { resolveAssigneeLabel, resolveAssigneeName } from "@/lib/managers";
+import { ticketsSearchSchema } from "@/lib/ticket-tracking";
+import { cn, formatDate } from "@/lib/utils";
+import { isDesignTicketActive } from "@/stores/design-ticket-selectors";
 import {
   useCompanyPortalStore,
   useCompanyStore,
+  useCrmAccountStore,
   useCurrentUser,
-  useDesignTicketHighlights,
   useEmployeeStore,
-  useProjectStore,
   useUserStore,
 } from "@/stores";
 import { useDesignTicketStore } from "@/stores/useDesignTicketStore";
-import type { DesignTicketPriority, DesignTicketStatus } from "@/types/design-ticket";
+import type { DesignTicket, DesignTicketPriority, DesignTicketStatus } from "@/types/design-ticket";
 import {
+  DESIGN_TICKET_CATEGORIES,
   DESIGN_TICKET_PRIORITY_LABEL,
   DESIGN_TICKET_STATUS_LABEL,
 } from "@/types/design-ticket";
 
-const UNASSIGNED = "__unassigned__";
+const TICKET_LIST_FILTER_DEFAULTS = {
+  kpiFilter: "all" as TicketKpiFilter,
+  statusFilter: "all",
+  priorityFilter: "all",
+  categoryFilter: "all",
+  companyFilter: "all",
+  support1Filter: "all",
+  support2Filter: "all",
+  salesFilter: "all",
+  query: "",
+};
+
+type TicketListRow = DesignTicket & {
+  accountName: string;
+  supportManager1: string;
+  supportManager2: string;
+  salesManagerName: string;
+  raisedByName: string;
+  assigneeName: string;
+  daysOpen: number;
+  categoryLabel: string;
+};
+
+function uniqueSortedNames(values: string[]) {
+  return [...new Set(values.map((v) => v.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+function normalizeKpiFilter(value: string): TicketKpiFilter {
+  if (
+    value === "open" ||
+    value === "in-progress" ||
+    value === "resolved" ||
+    value === "aging" ||
+    value === "all"
+  ) {
+    return value;
+  }
+  return "all";
+}
+
+function twoLinePersonName(value?: string | null) {
+  const name = value?.trim();
+  if (!name) {
+    return <span className="block min-h-[2rem] text-xs leading-4 text-muted-foreground">—</span>;
+  }
+  const parts = name.split(/\s+/).filter(Boolean);
+  const splitAt = Math.max(1, Math.ceil(parts.length / 2));
+  const first = parts.slice(0, splitAt).join(" ");
+  const second = parts.slice(splitAt).join(" ");
+  return (
+    <span className="block min-h-[2rem] text-xs leading-4">
+      <span className="block truncate">{first}</span>
+      <span className="block truncate text-muted-foreground">{second || "\u00A0"}</span>
+    </span>
+  );
+}
 
 export const Route = createFileRoute("/tickets")({
   validateSearch: (search) => ticketsSearchSchema.parse(search),
@@ -92,743 +129,728 @@ export const Route = createFileRoute("/tickets")({
 function TicketsLayout() {
   const childMatches = useChildMatches();
   if (childMatches.length > 0) return <Outlet />;
-  return <TicketsDashboard />;
+  return <ErpTicketTrackingPage />;
 }
 
-type BulkAction = "assign" | "status" | "priority" | null;
-
-function TicketsDashboard() {
-  const navigate = useNavigate({ from: "/tickets" });
-  const { filter: kpiFilter = "all" } = Route.useSearch();
+function ErpTicketTrackingPage() {
+  const navigate = useNavigate();
+  const { filter: urlFilter } = Route.useSearch();
   const tableRef = useRef<HTMLDivElement>(null);
-
   const currentUser = useCurrentUser();
   const allTickets = useDesignTicketStore((s) => s.tickets);
-  const companies = useCompanyStore((s) => s.companies);
-  const portalAccess = useCompanyPortalStore((s) => s.access);
-  // Keep CRM account portal tickets on /crm/tickets — not ERP Ticket Tracking.
-  const tickets = useMemo(
-    () => filterErpDesignTickets(allTickets),
-    [allTickets, companies, portalAccess],
-  );
-  const deleteTicket = useDesignTicketStore((s) => s.deleteTicket);
   const updateStatus = useDesignTicketStore((s) => s.updateStatus);
   const updatePriority = useDesignTicketStore((s) => s.updatePriority);
   const assignTicket = useDesignTicketStore((s) => s.assignTicket);
-  const linkToSupportDesk = useDesignTicketStore((s) => s.linkToSupportDesk);
-  const bulkDeleteTickets = useDesignTicketStore((s) => s.bulkDeleteTickets);
-  const bulkAssignTickets = useDesignTicketStore((s) => s.bulkAssignTickets);
-  const bulkUpdateStatus = useDesignTicketStore((s) => s.bulkUpdateStatus);
-  const bulkUpdatePriority = useDesignTicketStore((s) => s.bulkUpdatePriority);
-  const highlights = useDesignTicketHighlights();
-  const projects = useProjectStore((s) => s.projects);
-  const employees = useEmployeeStore((s) => s.employees);
+  const companies = useCompanyStore((s) => s.companies);
+  const portalAccess = useCompanyPortalStore((s) => s.access);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
   const users = useUserStore((s) => s.users);
+  const employees = useEmployeeStore((s) => s.employees);
+  const erpTickets = useMemo(
+    () => filterErpDesignTickets(allTickets),
+    [allTickets, companies, portalAccess, crmAccounts],
+  );
 
-  const [companyFilter, setCompanyFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | DesignTicketStatus>("all");
-  const [priorityFilter, setPriorityFilter] = useState<"all" | DesignTicketPriority>("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [applied, setApplied] = useState({
-    company: "all",
-    status: "all" as "all" | DesignTicketStatus,
-    priority: "all" as "all" | DesignTicketPriority,
-    dateFrom: "",
-    dateTo: "",
-  });
-
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [createOpen, setCreateOpen] = useState(false);
-  const [bulkAction, setBulkAction] = useState<BulkAction>(null);
-  const [bulkAssigneeId, setBulkAssigneeId] = useState("");
-  const [bulkStatus, setBulkStatus] = useState<DesignTicketStatus>("in-progress");
-  const [bulkPriority, setBulkPriority] = useState<DesignTicketPriority>("medium");
-  const [deleteConfirm, setDeleteConfirm] = useState<{ mode: "single" | "bulk"; id?: string } | null>(
-    null,
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [assigningSupport1, setAssigningSupport1] = useState(false);
+
+  const companyById = useMemo(() => new Map(companies.map((company) => [company.id, company])), [companies]);
+
+  const companyOptions = useMemo(
+    () =>
+      [...companies]
+        .map((company) => ({
+          id: company.id,
+          name: company.name,
+          supportManager1Id: company.supportManager1Id,
+          supportManager1: resolveAssigneeName(company.supportManager1Id, users, employees),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [companies, users, employees],
   );
 
-  const actorName = currentUser?.name ?? "Team";
-
-  const assigneeOptions = useMemo(
-    () => [
-      ...users.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name })),
-      ...employees.map((e) => ({ id: e.id, name: e.name })),
-    ],
-    [users, employees],
+  const [listFilters, setListFilters] = useSessionFilterState(
+    "erp.tickets.list",
+    TICKET_LIST_FILTER_DEFAULTS,
   );
-
-  const stats = useMemo(() => {
-    const pending = tickets.filter((t) => matchesTicketKpiFilter(t.status, "pending")).length;
-    return {
-      total: tickets.length,
-      pending,
-      open: tickets.filter((t) => t.status === "open").length,
-      inProgress: tickets.filter((t) => t.status === "in-progress").length,
-      resolved: tickets.filter((t) => t.status === "resolved").length,
-      closed: tickets.filter((t) => t.status === "closed").length,
-    };
-  }, [tickets]);
+  const {
+    kpiFilter: kpiFilterRaw,
+    statusFilter,
+    priorityFilter,
+    categoryFilter,
+    companyFilter,
+    support1Filter,
+    support2Filter,
+    salesFilter,
+    query,
+  } = listFilters;
+  const kpiFilter = normalizeKpiFilter(kpiFilterRaw);
 
   const setKpiFilter = useCallback(
-    (filter: TicketKpiFilter) => {
-      void navigate({ search: { filter }, replace: true });
-      if (filter === "pending") {
-        setStatusFilter("all");
-        setApplied((a) => ({ ...a, status: "all" }));
-      } else if (filter !== "all") {
-        setStatusFilter(filter);
-        setApplied((a) => ({ ...a, status: filter }));
-      } else {
-        setStatusFilter("all");
-        setApplied((a) => ({ ...a, status: "all" }));
-      }
-      window.setTimeout(() => {
-        tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 80);
-    },
-    [navigate],
+    (value: TicketKpiFilter) => setListFilters({ kpiFilter: value }),
+    [setListFilters],
   );
+  const setStatusFilter = useCallback(
+    (value: string) => setListFilters({ statusFilter: value }),
+    [setListFilters],
+  );
+  const setPriorityFilter = useCallback(
+    (value: string) => setListFilters({ priorityFilter: value }),
+    [setListFilters],
+  );
+  const setCategoryFilter = useCallback(
+    (value: string) => setListFilters({ categoryFilter: value }),
+    [setListFilters],
+  );
+  const setCompanyFilter = useCallback(
+    (value: string) => setListFilters({ companyFilter: value }),
+    [setListFilters],
+  );
+  const setSupport1Filter = useCallback(
+    (value: string) => setListFilters({ support1Filter: value }),
+    [setListFilters],
+  );
+  const setSupport2Filter = useCallback(
+    (value: string) => setListFilters({ support2Filter: value }),
+    [setListFilters],
+  );
+  const setSalesFilter = useCallback(
+    (value: string) => setListFilters({ salesFilter: value }),
+    [setListFilters],
+  );
+  const setQuery = useCallback((value: string) => setListFilters({ query: value }), [setListFilters]);
 
   useEffect(() => {
-    if (kpiFilter === "all") return;
-    if (kpiFilter === "pending") {
-      setStatusFilter("all");
-      setApplied((a) => ({ ...a, status: "all" }));
-    } else {
-      setStatusFilter(kpiFilter);
-      setApplied((a) => ({ ...a, status: kpiFilter }));
-    }
-  }, [kpiFilter]);
+    if (!urlFilter || urlFilter === "all") return;
+    if (urlFilter === "pending" || urlFilter === "open") setKpiFilter("open");
+    else if (urlFilter === "in-progress") setKpiFilter("in-progress");
+    else if (urlFilter === "resolved" || urlFilter === "closed") setKpiFilter("resolved");
+  }, [urlFilter, setKpiFilter]);
 
-  const enriched = useMemo(
-    () =>
-      tickets.map((t) => ({
-        ...t,
-        companyName: companies.find((c) => c.id === t.companyId)?.name ?? "—",
-        assigneeName:
-          users.find((u) => u.id === t.assigneeId)?.name ??
-          employees.find((e) => e.id === t.assigneeId)?.name ??
-          "Unassigned",
-        isNew: highlights.includes(t.id),
-      })),
-    [tickets, companies, users, employees, highlights],
+  const ticketRows = useMemo((): TicketListRow[] => {
+    const now = new Date();
+    return erpTickets.map((ticket) => {
+      const company = companyById.get(ticket.companyId);
+      return {
+        ...ticket,
+        accountName: company?.name ?? "Company",
+        supportManager1: resolveAssigneeName(company?.supportManager1Id, users, employees) ?? "",
+        supportManager2: resolveAssigneeName(company?.supportManager2Id, users, employees) ?? "",
+        salesManagerName: resolveAssigneeName(company?.salesAgentId, users, employees) ?? "",
+        raisedByName: ticket.createdBy.name,
+        assigneeName: resolveAssigneeLabel(ticket.assigneeId, users, employees),
+        daysOpen: daysOpenForTicket(ticket, now),
+        categoryLabel: ticketCategoryLabel(ticket.category),
+      };
+    });
+  }, [erpTickets, companyById, users, employees]);
+
+  const support1Options = useMemo(
+    () => uniqueSortedNames(ticketRows.map((row) => row.supportManager1)),
+    [ticketRows],
+  );
+  const unassignedSupport1Count = useMemo(
+    () => ticketRows.filter((row) => !row.supportManager1.trim()).length,
+    [ticketRows],
+  );
+  const support2Options = useMemo(
+    () => uniqueSortedNames(ticketRows.map((row) => row.supportManager2)),
+    [ticketRows],
+  );
+  const salesOptions = useMemo(
+    () => uniqueSortedNames(ticketRows.map((row) => row.salesManagerName)),
+    [ticketRows],
+  );
+  const categoryOptions = useMemo(() => {
+    const fromData = uniqueSortedNames(ticketRows.map((row) => row.categoryLabel));
+    const known = DESIGN_TICKET_CATEGORIES.filter((category) => fromData.includes(category));
+    const extras = fromData.filter(
+      (category) => !(DESIGN_TICKET_CATEGORIES as readonly string[]).includes(category),
+    );
+    return [...known, ...extras];
+  }, [ticketRows]);
+
+  const kpiCounts = useMemo(
+    () => ({
+      all: erpTickets.length,
+      open: erpTickets.filter((ticket) => ticket.status === "open").length,
+      "in-progress": erpTickets.filter((ticket) => ticket.status === "in-progress").length,
+      resolved: erpTickets.filter((ticket) => ticket.status === "resolved" || ticket.status === "closed")
+        .length,
+      aging: ticketRows.filter(
+        (ticket) => isDesignTicketActive(ticket.status) && ticket.daysOpen >= TICKET_AGING_DAYS,
+      ).length,
+    }),
+    [erpTickets, ticketRows],
   );
 
   const filtered = useMemo(() => {
-    return enriched.filter((t) => {
-      if (applied.company !== "all" && t.companyId !== applied.company) return false;
-      if (!matchesTicketKpiFilter(t.status, kpiFilter)) return false;
-      if (applied.status !== "all" && t.status !== applied.status) return false;
-      if (applied.priority !== "all" && t.priority !== applied.priority) return false;
-      if (!inDateRange(t.createdAt, applied.dateFrom, applied.dateTo)) return false;
-      return true;
+    const q = query.trim().toLowerCase();
+    return ticketRows.filter((ticket) => {
+      if (!matchesTicketKpi(ticket, kpiFilter)) return false;
+      if (statusFilter !== "all" && ticket.status !== statusFilter) return false;
+      if (priorityFilter !== "all" && ticket.priority !== priorityFilter) return false;
+      if (categoryFilter !== "all" && ticket.categoryLabel !== categoryFilter) return false;
+      if (companyFilter !== "all" && ticket.companyId !== companyFilter) return false;
+      if (support1Filter === "unassigned") {
+        if (ticket.supportManager1.trim()) return false;
+      } else if (support1Filter !== "all" && ticket.supportManager1 !== support1Filter) {
+        return false;
+      }
+      if (support2Filter !== "all" && ticket.supportManager2 !== support2Filter) return false;
+      if (salesFilter !== "all" && ticket.salesManagerName !== salesFilter) return false;
+      if (!q) return true;
+      return (
+        ticket.subject.toLowerCase().includes(q) ||
+        ticket.ticketNumber.toLowerCase().includes(q) ||
+        ticket.id.toLowerCase().includes(q) ||
+        ticket.accountName.toLowerCase().includes(q) ||
+        ticket.categoryLabel.toLowerCase().includes(q) ||
+        ticket.assigneeName.toLowerCase().includes(q) ||
+        ticket.supportManager1.toLowerCase().includes(q) ||
+        ticket.supportManager2.toLowerCase().includes(q) ||
+        ticket.salesManagerName.toLowerCase().includes(q) ||
+        ticket.raisedByName.toLowerCase().includes(q)
+      );
     });
-  }, [enriched, applied, kpiFilter]);
+  }, [
+    ticketRows,
+    kpiFilter,
+    statusFilter,
+    priorityFilter,
+    categoryFilter,
+    companyFilter,
+    support1Filter,
+    support2Filter,
+    salesFilter,
+    query,
+  ]);
 
-  const selectedCount = selectedIds.size;
-  const selectedList = useMemo(() => [...selectedIds], [selectedIds]);
+  const previewTicket = useMemo(
+    () => (previewId ? ticketRows.find((ticket) => ticket.id === previewId) ?? null : null),
+    [previewId, ticketRows],
+  );
 
-  function applyFilters() {
-    setApplied({
-      company: companyFilter,
-      status: statusFilter,
-      priority: priorityFilter,
-      dateFrom,
-      dateTo,
-    });
+  const activeFilterCount = [
+    kpiFilter !== "all",
+    statusFilter !== "all",
+    priorityFilter !== "all",
+    categoryFilter !== "all",
+    companyFilter !== "all",
+    support1Filter !== "all",
+    support2Filter !== "all",
+    salesFilter !== "all",
+    Boolean(query),
+  ].filter(Boolean).length;
+
+  const actorName = currentUser?.name ?? "Team";
+
+  const unassignedPending = useMemo(
+    () => ticketRows.filter((ticket) => !ticket.assigneeId?.trim() && isDesignTicketActive(ticket.status)),
+    [ticketRows],
+  );
+
+  const assigneePeople = useMemo(() => {
+    const fromUsers = users
+      .filter((user) => user.active !== false)
+      .map((user) => ({ id: user.id, name: user.name }));
+    const seen = new Set(fromUsers.map((user) => user.id));
+    const fromEmployees = employees
+      .filter((employee) => !seen.has(employee.id))
+      .map((employee) => ({ id: employee.id, name: employee.name }));
+    return [...fromUsers, ...fromEmployees];
+  }, [users, employees]);
+
+  function findPersonBySupport1Label(label: string) {
+    return assigneePeople.find((person) => crmSalesManagerNamesMatch(label, person.name)) ?? null;
   }
 
   function clearFilters() {
-    setCompanyFilter("all");
-    setStatusFilter("all");
-    setPriorityFilter("all");
-    setDateFrom("");
-    setDateTo("");
-    setApplied({
-      company: "all",
-      status: "all",
-      priority: "all",
-      dateFrom: "",
-      dateTo: "",
-    });
+    setListFilters({ ...TICKET_LIST_FILTER_DEFAULTS });
   }
 
-  const activeFilterCount = useMemo(
-    () =>
-      [
-        applied.company !== "all",
-        applied.status !== "all",
-        applied.priority !== "all",
-        applied.dateFrom,
-        applied.dateTo,
-      ].filter(Boolean).length,
-    [applied],
-  );
-
-  function toggleSelection(id: string, checked: boolean) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  function applyFilters() {
+    tableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  function toggleAllSelection(ids: string[], checked: boolean) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) {
-        if (checked) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
-  }
-
-  function runBulkAssign() {
-    const assignee = assigneeOptions.find((a) => a.id === bulkAssigneeId);
-    bulkAssignTickets(selectedList, bulkAssigneeId || undefined, assignee?.name ?? "Unassigned", actorName);
-    toast.success(`Assigned ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  function runBulkStatus() {
-    bulkUpdateStatus(selectedList, bulkStatus, actorName);
-    toast.success(`Updated status on ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  function runBulkPriority() {
-    bulkUpdatePriority(selectedList, bulkPriority, actorName);
-    toast.success(`Updated priority on ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  function confirmDelete() {
-    if (deleteConfirm?.mode === "bulk") {
-      bulkDeleteTickets(selectedList);
-      toast.success(`Deleted ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-      setSelectedIds(new Set());
-    } else if (deleteConfirm?.id) {
-      deleteTicket(deleteConfirm.id);
-      toast.success("Ticket deleted");
+  function assignUnassignedToSupport1() {
+    if (assigningSupport1) return;
+    if (unassignedPending.length === 0) {
+      toast.message("No unassigned open / in-progress tickets");
+      return;
     }
-    setDeleteConfirm(null);
+    setAssigningSupport1(true);
+    let assigned = 0;
+    let skippedNoSupport = 0;
+    let skippedNoMatch = 0;
+    try {
+      for (const ticket of unassignedPending) {
+        const support = ticket.supportManager1.trim();
+        if (!support) {
+          skippedNoSupport += 1;
+          continue;
+        }
+        const match = findPersonBySupport1Label(support);
+        if (!match) {
+          skippedNoMatch += 1;
+          continue;
+        }
+        assignTicket(ticket.id, match.id, match.name, actorName);
+        assigned += 1;
+      }
+      if (assigned > 0) {
+        toast.success(`Assigned ${assigned} ticket${assigned === 1 ? "" : "s"} to Support 1`);
+      } else {
+        toast.message("No tickets could be matched to Support 1 users");
+      }
+      if (skippedNoSupport > 0 || skippedNoMatch > 0) {
+        toast.message(
+          [
+            skippedNoSupport > 0 ? `${skippedNoSupport} missing Support 1 on company` : null,
+            skippedNoMatch > 0 ? `${skippedNoMatch} Support 1 name not found in users` : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+      }
+    } finally {
+      setAssigningSupport1(false);
+    }
   }
-
-  const kpiCards = [
-    {
-      id: "all",
-      label: "Total",
-      value: stats.total,
-      icon: Archive,
-      onClick: () => setKpiFilter("all"),
-      active: kpiFilter === "all",
-    },
-    {
-      id: "pending",
-      label: "Pending",
-      value: stats.pending,
-      tone: "text-primary",
-      icon: Clock,
-      onClick: () => setKpiFilter("pending"),
-      active: kpiFilter === "pending",
-    },
-    {
-      id: "open",
-      label: "Open",
-      value: stats.open,
-      tone: "text-info",
-      onClick: () => setKpiFilter("open"),
-      active: kpiFilter === "open",
-    },
-    {
-      id: "in-progress",
-      label: "In Progress",
-      value: stats.inProgress,
-      tone: "text-warning-foreground",
-      onClick: () => setKpiFilter("in-progress"),
-      active: kpiFilter === "in-progress",
-    },
-    {
-      id: "resolved",
-      label: "Resolved",
-      value: stats.resolved,
-      tone: "text-success",
-      icon: CheckCircle2,
-      onClick: () => setKpiFilter("resolved"),
-      active: kpiFilter === "resolved",
-    },
-    {
-      id: "closed",
-      label: "Closed",
-      value: stats.closed,
-      tone: "text-muted-foreground",
-      onClick: () => setKpiFilter("closed"),
-      active: kpiFilter === "closed",
-    },
-  ];
 
   return (
-    <PageWrap compact>
-      <DesignTicketPageHeader
-        compact
-        title="Ticket Tracking"
-        subtitle="Client portal tickets — triage, assign, and resolve across all companies."
-        actions={
-          <div className="flex flex-wrap gap-1.5 max-md:w-full max-md:flex-col">
-            <Button
-              size="sm"
-              className="gap-1 bg-primary max-md:min-h-12 max-md:w-full max-md:text-sm"
-              onClick={() => setCreateOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              New Ticket
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1 max-md:min-h-12 max-md:w-full max-md:text-sm"
-              asChild
-            >
-              <Link to="/tickets/links">
-                <Link2 className="h-3.5 w-3.5" />
-                Portal Links
-              </Link>
-            </Button>
-          </div>
-        }
-      />
-
-      <InternalTicketsNav compact />
-
-      <div className="mb-3">
-        <DesignTicketKpiGrid items={kpiCards} columns={6} size="compact" />
-      </div>
-
-      <DesignTicketFilterBar
-        compact
-        className="xl:grid-cols-5"
-        activeFilterCount={activeFilterCount}
-        onClear={clearFilters}
-        onApply={applyFilters}
-        resultCount={filtered.length}
-        resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
-      >
-        <DesignTicketFilterField label="Company" compact>
-          <DesignTicketSelect
-            compact
-            value={companyFilter}
-            onChange={setCompanyFilter}
-            options={[
-              { value: "all", label: "All Companies" },
-              ...companies.map((c) => ({ value: c.id, label: c.name })),
-            ]}
-          />
-        </DesignTicketFilterField>
-        <DesignTicketFilterField label="Status" compact>
-          <DesignTicketSelect
-            compact
-            value={statusFilter}
-            onChange={(v) => setStatusFilter(v as typeof statusFilter)}
-            options={[
-              { value: "all", label: "All statuses" },
-              ...DESIGN_TICKET_STATUSES.map((s) => ({
-                value: s,
-                label: DESIGN_TICKET_STATUS_LABEL[s],
-              })),
-            ]}
-          />
-        </DesignTicketFilterField>
-        <DesignTicketFilterField label="Priority" compact>
-          <DesignTicketSelect
-            compact
-            value={priorityFilter}
-            onChange={(v) => setPriorityFilter(v as typeof priorityFilter)}
-            options={[
-              { value: "all", label: "All priorities" },
-              ...DESIGN_TICKET_PRIORITIES.map((p) => ({
-                value: p,
-                label: DESIGN_TICKET_PRIORITY_LABEL[p],
-              })),
-            ]}
-          />
-        </DesignTicketFilterField>
-        <DesignTicketDateField
-          compact
-          label="Created from"
-          value={dateFrom}
-          onChange={setDateFrom}
-          placeholder="From"
-        />
-        <DesignTicketDateField
-          compact
-          label="Created to"
-          value={dateTo}
-          onChange={setDateTo}
-          placeholder="To"
-        />
-      </DesignTicketFilterBar>
-
-      <div ref={tableRef}>
-        <DesignTicketSection title={ticketKpiFilterLabel(kpiFilter)} delay={0.06} compact>
-          {selectedCount > 0 ? (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-1.5"
-            >
-              <span className="text-xs font-medium">{selectedCount} selected</span>
-              <Button size="sm" variant="outline" className="gap-1" onClick={() => setBulkAction("assign")}>
-                <UserPlus className="h-3.5 w-3.5" />
-                Assign
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setBulkAction("status")}>
-                Change status
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setBulkAction("priority")}>
-                Change priority
+    <PageWrap compact flushTop>
+      <motion.div variants={ticketPageVariants} initial="hidden" animate="show" className="space-y-3 pb-4">
+        <motion.div variants={ticketSectionVariants} className="border-b border-border pb-3 pt-1">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <Headset className="h-4 w-4" />
+                </span>
+                <div>
+                  <h1 className="text-base font-semibold tracking-tight">Ticket Tracking</h1>
+                  <p className="text-xs text-muted-foreground">
+                    Manage, track and resolve customer tickets · {filtered.length} shown
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-xs" asChild>
+                <Link to="/tickets/links">
+                  <Link2 className="h-3.5 w-3.5" />
+                  Portal Links
+                </Link>
               </Button>
               <Button
+                type="button"
                 size="sm"
                 variant="outline"
-                className="text-destructive"
-                onClick={() => setDeleteConfirm({ mode: "bulk" })}
+                className="h-8 gap-1.5 text-xs"
+                onClick={assignUnassignedToSupport1}
+                disabled={assigningSupport1 || unassignedPending.length === 0}
+                title="Assign each unassigned open/in-progress ticket to that company’s Support 1"
               >
-                <Trash2 className="mr-1 h-3.5 w-3.5" />
-                Delete
+                <UserRoundPlus className="h-3.5 w-3.5" />
+                {assigningSupport1
+                  ? "Assigning…"
+                  : `Assign to Support 1${unassignedPending.length ? ` (${unassignedPending.length})` : ""}`}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                Clear
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 gap-1 bg-primary px-3 text-xs shadow-sm shadow-primary/20"
+                onClick={() => setCreateOpen(true)}
+                disabled={companyOptions.length === 0}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create Ticket
               </Button>
-            </motion.div>
-          ) : null}
+            </div>
+          </div>
+          <InternalTicketsNav compact />
+        </motion.div>
 
-          {filtered.length === 0 ? (
-            <EmptyState
-              title="No tickets match"
-              description={
-                kpiFilter === "pending"
-                  ? "No pending (open or in-progress) tickets. Try another card or create a ticket."
-                  : "When a client submits from their portal, tickets appear here instantly."
+        <motion.div variants={ticketSectionVariants}>
+          <CrmTicketsKpiCards counts={kpiCounts} active={kpiFilter} onSelect={setKpiFilter} />
+        </motion.div>
+
+        <motion.div variants={ticketSectionVariants}>
+          <CrmTicketsAnalytics
+            tickets={ticketRows}
+            onSelectExecutive={(name) => {
+              setSupport1Filter(name);
+              tableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+          />
+        </motion.div>
+
+        <motion.div variants={ticketSectionVariants} className="-mx-3 sm:-mx-4 lg:-mx-5">
+          <div className="px-3 sm:px-4 lg:px-5">
+            <DesignTicketFilterBar
+              variant="inline"
+              compact
+              className="xl:grid-cols-3 2xl:grid-cols-4"
+              activeFilterCount={activeFilterCount}
+              onClear={clearFilters}
+              onApply={applyFilters}
+              resultCount={filtered.length}
+              resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
+              trailing={
+                <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Subject, ID, company, assignee…"
+                    aria-label="Search tickets"
+                    className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
+                  />
+                </div>
               }
-            />
-          ) : (
-            <DataTable
-              data={filtered}
-              getRowId={(r) => r.id}
-              searchKeys={["ticketNumber", "subject", "companyName", "assigneeName"]}
-              pageSize={15}
-              density="compact"
-              selection={{
-                selectedIds,
-                onToggle: toggleSelection,
-                onToggleAll: toggleAllSelection,
-              }}
-              onRowClick={(row) => void navigate({ to: "/tickets/$ticketId", params: { ticketId: row.id } })}
-              columns={[
-                {
-                  key: "ticketNumber",
-                  header: "ID",
-                  render: (r) => (
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      {r.ticketNumber}
-                      {r.isNew ? (
-                        <span className="rounded bg-primary/15 px-1 py-px text-[9px] font-semibold text-primary">
-                          New
-                        </span>
-                      ) : null}
-                    </span>
-                  ),
-                  sortable: true,
-                },
-                {
-                  key: "subject",
-                  header: "Subject",
-                  render: (r) => <span className="line-clamp-1 max-w-[200px]">{r.subject}</span>,
-                  sortable: true,
-                },
-                {
-                  key: "companyName",
-                  header: "Company",
-                  render: (r) => <span className="line-clamp-1 max-w-[120px]">{r.companyName}</span>,
-                  sortable: true,
-                },
-                {
-                  key: "priority",
-                  header: "Priority",
-                  render: (r) => <DesignTicketPriorityChip priority={r.priority} />,
-                },
-                {
-                  key: "status",
-                  header: "Status",
-                  render: (r) => <DesignTicketStatusPill status={r.status} />,
-                },
-                { key: "assigneeName", header: "Assignee", render: (r) => r.assigneeName },
-                {
-                  key: "updatedAt",
-                  header: "Updated",
-                  render: (r) => formatDate(r.updatedAt),
-                  sortable: true,
-                },
-              ]}
-              actions={(row) => (
-                <TicketRowActions
-                  supportTicketId={row.supportTicketId}
-                  assigneeOptions={assigneeOptions}
-                  currentUserId={currentUser?.id}
-                  onAssign={(assigneeId, assigneeName) => {
-                    assignTicket(row.id, assigneeId, assigneeName, actorName);
-                    toast.success("Assignee updated");
-                  }}
-                  onStatus={(status) => {
-                    updateStatus(row.id, status, actorName);
-                    toast.success(`Status → ${DESIGN_TICKET_STATUS_LABEL[status]}`);
-                  }}
-                  onPriority={(priority) => {
-                    updatePriority(row.id, priority, actorName);
-                    toast.success("Priority updated");
-                  }}
-                  onAddToSupportDesk={() => {
-                    const result = linkToSupportDesk(row.id, actorName);
-                    if (!result) {
-                      toast.error("Could not add to Support Desk");
-                      return;
-                    }
-                    if (result.alreadyLinked) {
-                      toast.message(`Already linked to ${result.supportTicketId}`);
-                    } else {
-                      toast.success(`Cloned to Support Desk as ${result.supportTicketId}`);
-                    }
-                    void navigate({
-                      to: "/support/$ticketId",
-                      params: { ticketId: result.supportTicketId },
-                    });
-                  }}
-                  onOpenSupportDesk={() => {
-                    if (!row.supportTicketId) return;
-                    void navigate({
-                      to: "/support/$ticketId",
-                      params: { ticketId: row.supportTicketId },
-                    });
-                  }}
-                  onDelete={() => setDeleteConfirm({ mode: "single", id: row.id })}
+            >
+              <DesignTicketFilterField label="Status" compact>
+                <DesignTicketSelect
+                  compact
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: "all", label: "All statuses" },
+                    ...DESIGN_TICKET_STATUSES.map((status) => ({
+                      value: status,
+                      label: DESIGN_TICKET_STATUS_LABEL[status],
+                    })),
+                  ]}
                 />
-              )}
-            />
-          )}
-        </DesignTicketSection>
-      </div>
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Priority" compact>
+                <DesignTicketSelect
+                  compact
+                  value={priorityFilter}
+                  onChange={setPriorityFilter}
+                  options={[
+                    { value: "all", label: "All priorities" },
+                    ...DESIGN_TICKET_PRIORITIES.map((priority) => ({
+                      value: priority,
+                      label: DESIGN_TICKET_PRIORITY_LABEL[priority],
+                    })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Category" compact>
+                <DesignTicketSelect
+                  compact
+                  value={categoryFilter}
+                  onChange={setCategoryFilter}
+                  options={[
+                    { value: "all", label: "All categories" },
+                    ...categoryOptions.map((category) => ({ value: category, label: category })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Company" compact>
+                <DesignTicketSelect
+                  compact
+                  value={companyFilter}
+                  onChange={setCompanyFilter}
+                  options={[
+                    { value: "all", label: "All companies" },
+                    ...companyOptions.map((company) => ({ value: company.id, label: company.name })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Support 1" compact>
+                <DesignTicketSelect
+                  compact
+                  value={support1Filter}
+                  onChange={setSupport1Filter}
+                  options={[
+                    { value: "all", label: "All support 1" },
+                    ...(unassignedSupport1Count > 0
+                      ? [{ value: "unassigned", label: `Unassigned (${unassignedSupport1Count})` }]
+                      : []),
+                    ...support1Options.map((name) => ({ value: name, label: name })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Support 2" compact>
+                <DesignTicketSelect
+                  compact
+                  value={support2Filter}
+                  onChange={setSupport2Filter}
+                  options={[
+                    { value: "all", label: "All support 2" },
+                    ...support2Options.map((name) => ({ value: name, label: name })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Sales" compact>
+                <DesignTicketSelect
+                  compact
+                  value={salesFilter}
+                  onChange={setSalesFilter}
+                  options={[
+                    { value: "all", label: "All sales" },
+                    ...salesOptions.map((name) => ({ value: name, label: name })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+            </DesignTicketFilterBar>
+          </div>
 
-      <div className="mt-3 space-y-2">
-        <DesignTicketInfoBanner compact>
-          Team replies, updates and status changes are visible to the client in real time.
-        </DesignTicketInfoBanner>
+          <div ref={tableRef} className="min-w-0">
+            {erpTickets.length === 0 ? (
+              <div className="px-3 sm:px-4 lg:px-5">
+                <EmptyState
+                  title="No portal tickets yet"
+                  description="Create a ticket for a company or share portal links so clients can raise requests."
+                  actionLabel="Create ticket"
+                  onAction={() => setCreateOpen(true)}
+                />
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="px-3 sm:px-4 lg:px-5">
+                <EmptyState
+                  title="No matching tickets"
+                  description="Try another filter or clear your search."
+                  actionLabel="Clear filters"
+                  onAction={clearFilters}
+                />
+              </div>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.28, ease: TICKET_EASE }}
+                className="bg-card [&_tbody_tr]:bg-card [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-primary/[0.03] [&_thead]:bg-card"
+              >
+                <DataTable
+                  flush
+                  data={filtered}
+                  getRowId={(ticket) => ticket.id}
+                  hideSearch
+                  density="compact"
+                  pageSize={25}
+                  getRowClassName={(ticket) =>
+                    previewId === ticket.id ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/20" : undefined
+                  }
+                  onRowClick={(ticket) => setPreviewId(ticket.id)}
+                  actions={(ticket) => (
+                    <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-primary"
+                        aria-label="Preview ticket"
+                        onClick={() => setPreviewId(ticket.id)}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground"
+                        aria-label="Open full ticket"
+                        onClick={() =>
+                          void navigate({ to: "/tickets/$ticketId", params: { ticketId: ticket.id } })
+                        }
+                      >
+                        <MoreHorizontal className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                  columns={[
+                    {
+                      key: "ticketNumber",
+                      header: "Ticket ID",
+                      sortable: true,
+                      render: (ticket) => (
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-primary hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewId(ticket.id);
+                          }}
+                        >
+                          {ticket.ticketNumber}
+                        </button>
+                      ),
+                    },
+                    {
+                      key: "subject",
+                      header: "Subject",
+                      sortable: true,
+                      render: (ticket) => (
+                        <div className="min-w-[10rem] max-w-[16rem]">
+                          <div className="truncate text-xs font-medium">{ticket.subject}</div>
+                          <div className="truncate text-[10px] text-muted-foreground">
+                            {ticket.raisedByName}
+                            {ticket.createdBy.type === "client" ? " · Client" : ""}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "accountName",
+                      header: "Company",
+                      sortable: true,
+                      render: (ticket) => (
+                        <Link
+                          to="/companies/$companyId"
+                          params={{ companyId: ticket.companyId }}
+                          className="text-xs text-primary hover:underline"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {ticket.accountName}
+                        </Link>
+                      ),
+                    },
+                    {
+                      key: "categoryLabel",
+                      header: "Category",
+                      sortable: true,
+                      render: (ticket) => {
+                        const style = ticketCategoryStyle(ticket.category);
+                        return (
+                          <span
+                            className={cn(
+                              "inline-flex max-w-[9rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                              style.bg,
+                            )}
+                          >
+                            {ticket.categoryLabel}
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      key: "priority",
+                      header: "Priority",
+                      sortable: true,
+                      render: (ticket) => (
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <span
+                            className={cn("h-2 w-2 shrink-0 rounded-full", priorityDotClass(ticket.priority))}
+                            aria-hidden
+                          />
+                          <select
+                            className="h-7 rounded-md border bg-background px-1.5 text-[11px]"
+                            value={ticket.priority}
+                            onChange={(e) =>
+                              updatePriority(ticket.id, e.target.value as DesignTicketPriority, actorName)
+                            }
+                          >
+                            {DESIGN_TICKET_PRIORITIES.map((priority) => (
+                              <option key={priority} value={priority}>
+                                {DESIGN_TICKET_PRIORITY_LABEL[priority]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "assigneeName",
+                      header: "Assignee",
+                      sortable: true,
+                      render: (ticket) => {
+                        const name = ticket.assigneeName === "—" ? "" : ticket.assigneeName;
+                        if (!name) return <span className="text-xs text-muted-foreground">Unassigned</span>;
+                        return (
+                          <div className="flex min-w-[6.5rem] items-center gap-1.5">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[9px] font-semibold text-primary">
+                              {personInitials(name)}
+                            </span>
+                            {twoLinePersonName(name)}
+                          </div>
+                        );
+                      },
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
+                      sortable: true,
+                      render: (ticket) => (
+                        <select
+                          className={cn(
+                            "h-7 rounded-full border px-2 text-[10px] font-semibold",
+                            statusPillClass(ticket.status),
+                          )}
+                          value={ticket.status}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => {
+                            updateStatus(ticket.id, e.target.value as DesignTicketStatus, actorName);
+                            toast.success(
+                              `Status → ${DESIGN_TICKET_STATUS_LABEL[e.target.value as DesignTicketStatus]}`,
+                            );
+                          }}
+                        >
+                          {DESIGN_TICKET_STATUSES.map((status) => (
+                            <option key={status} value={status}>
+                              {DESIGN_TICKET_STATUS_LABEL[status]}
+                            </option>
+                          ))}
+                        </select>
+                      ),
+                    },
+                    {
+                      key: "supportManager1",
+                      header: "Support 1",
+                      sortable: true,
+                      render: (ticket) => twoLinePersonName(ticket.supportManager1),
+                    },
+                    {
+                      key: "daysOpen",
+                      header: "Days open",
+                      sortable: true,
+                      render: (ticket) => (
+                        <span
+                          className={cn(
+                            "text-xs font-medium tabular-nums",
+                            ticket.daysOpen >= TICKET_AGING_DAYS
+                              ? "text-rose-600 dark:text-rose-400"
+                              : ticket.daysOpen >= 3
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-muted-foreground",
+                          )}
+                          title={`Raised ${formatDate(ticket.createdAt)}`}
+                        >
+                          {formatDaysOpen(ticket.daysOpen)}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              </motion.div>
+            )}
+          </div>
+        </motion.div>
+      </motion.div>
 
-        {portalAccess.length > 0 ? (
-          <p className="text-center text-xs text-muted-foreground">
-            {portalAccess.filter((a) => a.isActive).length} active client portal
-            {portalAccess.filter((a) => a.isActive).length === 1 ? "" : "s"} —{" "}
-            <Link to="/tickets/links" className="text-primary hover:underline">
-              manage links
-            </Link>
-          </p>
-        ) : null}
-      </div>
+      <CrmTicketPreviewSheet
+        ticket={previewTicket}
+        open={Boolean(previewId && previewTicket)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewId(null);
+        }}
+        actorName={actorName}
+        scope="erp"
+      />
 
       <TicketCreateDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        companies={companies}
-        projects={projects}
+        companies={companyOptions}
         actorName={actorName}
-        onCreated={(id) => void navigate({ to: "/tickets/$ticketId", params: { ticketId: id } })}
+        title="Create portal ticket"
+        companyLabel="Company"
+        onCreated={(ticketId) => setPreviewId(ticketId)}
       />
-
-      <ConfirmDeleteDialog
-        open={deleteConfirm != null}
-        onOpenChange={(open) => !open && setDeleteConfirm(null)}
-        title={deleteConfirm?.mode === "bulk" ? `Delete ${selectedCount} tickets?` : "Delete ticket?"}
-        description="This permanently removes the ticket and its message history."
-        onConfirm={confirmDelete}
-      />
-
-      <Dialog open={bulkAction === "assign"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Assign {selectedCount} tickets</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Assignee">
-            <DesignTicketSelect
-              value={bulkAssigneeId || UNASSIGNED}
-              onChange={(v) => setBulkAssigneeId(v === UNASSIGNED ? "" : v)}
-              options={[
-                { value: UNASSIGNED, label: "Unassigned" },
-                ...assigneeOptions.map((a) => ({ value: a.id, label: a.name })),
-              ]}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>
-              Cancel
-            </Button>
-            <Button onClick={runBulkAssign}>Assign</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={bulkAction === "status"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Change status ({selectedCount})</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Status">
-            <DesignTicketSelect
-              value={bulkStatus}
-              onChange={(v) => setBulkStatus(v as DesignTicketStatus)}
-              options={DESIGN_TICKET_STATUSES.map((s) => ({
-                value: s,
-                label: DESIGN_TICKET_STATUS_LABEL[s],
-              }))}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>
-              Cancel
-            </Button>
-            <Button onClick={runBulkStatus}>Update</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={bulkAction === "priority"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Change priority ({selectedCount})</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Priority">
-            <DesignTicketSelect
-              value={bulkPriority}
-              onChange={(v) => setBulkPriority(v as DesignTicketPriority)}
-              options={DESIGN_TICKET_PRIORITIES.map((p) => ({
-                value: p,
-                label: DESIGN_TICKET_PRIORITY_LABEL[p],
-              }))}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>
-              Cancel
-            </Button>
-            <Button onClick={runBulkPriority}>Update</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </PageWrap>
-  );
-}
-
-function TicketRowActions({
-  supportTicketId,
-  assigneeOptions,
-  currentUserId,
-  onAssign,
-  onStatus,
-  onPriority,
-  onAddToSupportDesk,
-  onOpenSupportDesk,
-  onDelete,
-}: {
-  supportTicketId?: string;
-  assigneeOptions: { id: string; name: string }[];
-  currentUserId?: string;
-  onAssign: (assigneeId: string | undefined, assigneeName: string) => void;
-  onStatus: (status: DesignTicketStatus) => void;
-  onPriority: (priority: DesignTicketPriority) => void;
-  onAddToSupportDesk: () => void;
-  onOpenSupportDesk: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={(e) => e.stopPropagation()}>
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Assignment
-        </DropdownMenuLabel>
-        {currentUserId ? (
-          <DropdownMenuItem
-            onClick={() => {
-              const me = assigneeOptions.find((a) => a.id === currentUserId);
-              if (me) onAssign(me.id, me.name);
-            }}
-          >
-            <UserPlus className="mr-2 h-4 w-4" />
-            Assign to me
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Assign to…</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-h-64 overflow-y-auto">
-            <DropdownMenuItem onClick={() => onAssign(undefined, "Unassigned")}>Unassigned</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {assigneeOptions.map((a) => (
-              <DropdownMenuItem key={a.id} onClick={() => onAssign(a.id, a.name)}>
-                {a.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Ticket
-        </DropdownMenuLabel>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Change status</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {DESIGN_TICKET_STATUSES.map((s) => (
-              <DropdownMenuItem key={s} onClick={() => onStatus(s)}>
-                {DESIGN_TICKET_STATUS_LABEL[s]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Change priority</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {DESIGN_TICKET_PRIORITIES.map((p) => (
-              <DropdownMenuItem key={p} onClick={() => onPriority(p)}>
-                {DESIGN_TICKET_PRIORITY_LABEL[p]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        {supportTicketId ? (
-          <DropdownMenuItem onClick={onOpenSupportDesk}>
-            <LifeBuoy className="mr-2 h-4 w-4" />
-            Open Support Desk
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem onClick={onAddToSupportDesk}>
-            <LifeBuoy className="mr-2 h-4 w-4" />
-            Add to Support Desk
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={onDelete}>
-          <Trash2 className="mr-2 h-4 w-4" />
-          Delete
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }

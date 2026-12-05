@@ -51,11 +51,14 @@ export function CrmTicketPreviewSheet({
   open,
   onOpenChange,
   actorName,
+  scope = "crm",
 }: {
   ticket: PreviewTicket | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   actorName: string;
+  /** ERP Ticket Tracking uses company routes and the ERP support desk. */
+  scope?: "crm" | "erp";
 }) {
   const updateStatus = useDesignTicketStore((s) => s.updateStatus);
   const updatePriority = useDesignTicketStore((s) => s.updatePriority);
@@ -211,15 +214,25 @@ export function CrmTicketPreviewSheet({
 
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
                   <div>
-                    <dt className="text-muted-foreground">Account</dt>
+                    <dt className="text-muted-foreground">{scope === "erp" ? "Company" : "Account"}</dt>
                     <dd className="truncate font-medium">
-                      <Link
-                        to="/crm/accounts/$accountId"
-                        params={{ accountId: current.companyId }}
-                        className="text-primary hover:underline"
-                      >
-                        {current.accountName}
-                      </Link>
+                      {scope === "erp" ? (
+                        <Link
+                          to="/companies/$companyId"
+                          params={{ companyId: current.companyId }}
+                          className="text-primary hover:underline"
+                        >
+                          {current.accountName}
+                        </Link>
+                      ) : (
+                        <Link
+                          to="/crm/accounts/$accountId"
+                          params={{ accountId: current.companyId }}
+                          className="text-primary hover:underline"
+                        >
+                          {current.accountName}
+                        </Link>
+                      )}
                     </dd>
                   </div>
                   <div>
@@ -367,7 +380,11 @@ export function CrmTicketPreviewSheet({
                 <Button type="button" size="sm" className="h-8 text-xs" onClick={saveChanges}>
                   Update Ticket
                 </Button>
-                <CrmTicketSupportDeskAction ticket={current} actorName={actorName} preferCrm />
+                <CrmTicketSupportDeskAction
+                  ticket={current}
+                  actorName={actorName}
+                  preferCrm={scope !== "erp"}
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -386,7 +403,7 @@ export function CrmTicketPreviewSheet({
                   onClick={() => {
                     const support = current.supportManager1?.trim();
                     if (!support) {
-                      toast.message("No Support 1 on this account");
+                      toast.message(scope === "erp" ? "No Support 1 on this company" : "No Support 1 on this account");
                       return;
                     }
                     const match = assigneeOptions.find(
@@ -404,10 +421,17 @@ export function CrmTicketPreviewSheet({
                   Reassign
                 </Button>
                 <Button type="button" size="sm" variant="ghost" className="ml-auto h-8 gap-1.5 text-xs" asChild>
-                  <Link to="/crm/tickets/$ticketId" params={{ ticketId: current.id }}>
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Full view
-                  </Link>
+                  {scope === "erp" ? (
+                    <Link to="/tickets/$ticketId" params={{ ticketId: current.id }}>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Full view
+                    </Link>
+                  ) : (
+                    <Link to="/crm/tickets/$ticketId" params={{ ticketId: current.id }}>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Full view
+                    </Link>
+                  )}
                 </Button>
               </div>
             </motion.div>

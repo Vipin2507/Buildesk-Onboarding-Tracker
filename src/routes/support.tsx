@@ -1,1065 +1,617 @@
-import { createFileRoute, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
+import { motion } from "framer-motion";
+import { Kanban, List, Plus, Search } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import {
-  AlertTriangle,
-  Archive,
-  Bug,
-  Clock,
-  Kanban,
-  List,
-  MoreHorizontal,
-  Plus,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-  DndContext,
-  DragOverlay,
-  PointerSensor,
-  closestCorners,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
-import { EmptyState } from "@/components/empty-state";
-import { ConfirmDeleteDialog, EntityFormModal } from "@/components/entity-form-modal";
 import {
-  DesignTicketDateField,
   DesignTicketFilterField,
   DesignTicketSelect,
 } from "@/components/design-ticket/design-ticket-fields";
-import {
-  DesignTicketInfoBanner,
-  DesignTicketFilterBar,
-  DesignTicketKpiGrid,
-  DesignTicketPageHeader,
-  DesignTicketSection,
-  DesignTicketTabNav,
-  ticketSectionVariants,
-} from "@/components/design-ticket/design-ticket-shared";
-import {
-  SupportKanbanBoard,
-  SupportKanbanOverlay,
-  type EnrichedSupportTicket,
-} from "@/components/support/support-kanban";
-import { SupportClientTicketsSection } from "@/components/support/support-client-tickets";
-import {
-  SupportTicketForm,
-  type SupportTicketFormValues,
-} from "@/components/support/support-ticket-form";
+import { DesignTicketFilterBar, TICKET_EASE } from "@/components/design-ticket/design-ticket-shared";
+import { EmptyState } from "@/components/empty-state";
+import { EntityFormModal } from "@/components/entity-form-modal";
 import { PageWrap } from "@/components/page-header";
 import { Pill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
-import { usePermissions } from "@/hooks/use-permissions";
-import { inDateRange } from "@/components/list-toolbar";
+import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { isCrmTicket } from "@/lib/crm-tickets";
 import { isTicketOpen } from "@/lib/tickets";
+import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
+import { cn, formatDate } from "@/lib/utils";
 import {
-  matchesSupportKpiFilter,
-  SUPPORT_PRIORITIES,
-  SUPPORT_TYPES,
-  supportKpiFilterLabel,
-  type SupportKpiFilter,
-} from "@/lib/support-tracking";
-import { formatDate } from "@/lib/utils";
-import {
-  useTicketStore,
-  useCrmAccountStore,
+  useAuthStore,
   useCompanyStore,
-  useEmployeeStore,
+  useCrmAccountStore,
   useProjectStore,
-  useActiveUsers,
-  useCurrentUser,
+  useTicketStore,
+  useUserStore,
 } from "@/stores";
-import type { Ticket, TicketPriority, TicketStatus } from "@/types";
-import { cn } from "@/lib/utils";
-
-const UNASSIGNED = "__unassigned__";
-const TYPE_TABS = ["list", "requirements", "customizations", "bugs", "kanban"] as const;
-type TypeTab = (typeof TYPE_TABS)[number];
-
-const searchSchema = z.object({
-  filter: z.enum(["all", "open", "in-progress", "critical", "resolved"]).optional(),
-});
-
-const ticketSchema = z.object({
-  title: z.string().min(3),
-  description: z.string().optional(),
-  type: z.enum(SUPPORT_TYPES),
-  priority: z.enum(["Critical", "High", "Medium", "Low"]),
-  status: z.enum(TICKET_KANBAN_COLUMNS),
-  companyId: z.string().min(1),
-  projectId: z.string(),
-  developerId: z.string(),
-  assignedUserId: z.string().optional(),
-  backendAssigned: z.boolean(),
-  eta: z.string(),
-});
-
-type BulkAction = "developer" | "owner" | "status" | "priority" | null;
+import type { Ticket, TicketPriority, TicketStatus, TicketType } from "@/types";
+import { nowIso } from "@/types/common";
 
 export const Route = createFileRoute("/support")({
-  validateSearch: (search) => searchSchema.parse(search),
-  component: Support,
+  validateSearch: (search) =>
+    z
+      .object({
+        filter: z.enum(["all", "open", "in-progress", "critical", "resolved"]).optional(),
+      })
+      .parse(search),
+  component: SupportLayout,
 });
 
-function Support() {
+const SUPPORT_LIST_FILTER_DEFAULTS = {
+  kpiFilter: "all" as "all" | "open" | "critical" | "resolved",
+  companyFilter: "all",
+  typeFilter: "all",
+  priorityFilter: "all",
+  tableSearch: "",
+};
+
+const KPI_CHIPS = [
+  { id: "all", label: "All" },
+  { id: "open", label: "Open" },
+  { id: "critical", label: "Critical" },
+  { id: "resolved", label: "Resolved" },
+] as const;
+
+type KpiFilterId = (typeof KPI_CHIPS)[number]["id"];
+
+type FilterTone = "muted" | "warning" | "success" | "danger" | "info";
+
+const FILTER_BOX_COUNT_TONE: Record<FilterTone, string> = {
+  muted: "text-foreground",
+  warning: "text-amber-600 dark:text-amber-400",
+  success: "text-emerald-600 dark:text-emerald-400",
+  info: "text-primary",
+  danger: "text-destructive",
+};
+
+function filterTone(id: KpiFilterId): FilterTone {
+  if (id === "open") return "info";
+  if (id === "critical") return "danger";
+  if (id === "resolved") return "success";
+  return "muted";
+}
+
+function matchesKpi(ticket: Ticket, kpiFilter: KpiFilterId) {
+  if (kpiFilter === "open") return isTicketOpen(ticket);
+  if (kpiFilter === "critical") return ticket.priority === "Critical" && isTicketOpen(ticket);
+  if (kpiFilter === "resolved") return ticket.status === "Resolved" || ticket.status === "Closed";
+  return true;
+}
+
+function SupportLayout() {
   const childMatches = useChildMatches();
   if (childMatches.length > 0) return <Outlet />;
-  return <SupportListPage />;
+  return <ErpSupportDeskPage />;
 }
 
-function SupportListPage() {
-  const navigate = useNavigate({ from: "/support" });
-  const { filter: kpiFilter = "all" } = Route.useSearch();
+function ErpSupportDeskPage() {
+  const navigate = useNavigate();
   const tableRef = useRef<HTMLDivElement>(null);
-
-  const currentUser = useCurrentUser();
-  const allTickets = useTicketStore((s) => s.tickets);
-  const crmAccounts = useCrmAccountStore((s) => s.accounts);
-  const tickets = useMemo(
-    () => allTickets.filter((ticket) => !isCrmTicket(ticket)),
-    [allTickets, crmAccounts],
-  );
+  const tickets = useTicketStore((s) => s.tickets);
   const addTicket = useTicketStore((s) => s.addTicket);
   const updateTicket = useTicketStore((s) => s.updateTicket);
-  const deleteTicket = useTicketStore((s) => s.deleteTicket);
-  const moveTicket = useTicketStore((s) => s.moveTicket);
-  const bulkDeleteTickets = useTicketStore((s) => s.bulkDeleteTickets);
-  const bulkAssignDeveloper = useTicketStore((s) => s.bulkAssignDeveloper);
-  const bulkAssignOwner = useTicketStore((s) => s.bulkAssignOwner);
-  const bulkUpdateStatus = useTicketStore((s) => s.bulkUpdateStatus);
-  const bulkUpdatePriority = useTicketStore((s) => s.bulkUpdatePriority);
   const companies = useCompanyStore((s) => s.companies);
   const projects = useProjectStore((s) => s.projects);
-  const employees = useEmployeeStore((s) => s.employees);
-  const users = useActiveUsers();
-  const { can, isAdmin } = usePermissions();
-  const canManageTickets = isAdmin || can("manageTickets");
-  const [showClientTickets, setShowClientTickets] = useState(false);
+  const crmAccounts = useCrmAccountStore((s) => s.accounts);
+  const currentUser = useAuthStore((s) => s.user);
+  const users = useUserStore((s) => s.users);
 
-  const [typeTab, setTypeTab] = useState<TypeTab>("list");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editing, setEditing] = useState<Ticket | null>(null);
-  const [deleteConfirm, setDeleteConfirm] = useState<{ mode: "single" | "bulk"; id?: string } | null>(
-    null,
+  const erpTickets = useMemo(
+    () => tickets.filter((ticket) => !isCrmTicket(ticket)),
+    [tickets, crmAccounts, companies],
   );
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [bulkAction, setBulkAction] = useState<BulkAction>(null);
-  const [bulkDeveloperId, setBulkDeveloperId] = useState("");
-  const [bulkOwnerId, setBulkOwnerId] = useState(UNASSIGNED);
-  const [bulkStatus, setBulkStatus] = useState<TicketStatus>("In Progress");
-  const [bulkPriority, setBulkPriority] = useState<TicketPriority>("Medium");
+  const companyName = useMemo(() => {
+    const map = new Map(companies.map((company) => [company.id, company.name]));
+    return (id: string) => map.get(id) ?? "Company";
+  }, [companies]);
 
-  const [companyFilter, setCompanyFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [priorityFilter, setPriorityFilter] = useState("all");
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [projectFilter, setProjectFilter] = useState("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [applied, setApplied] = useState({
-    company: "all",
-    status: "all",
-    priority: "all",
-    type: "all",
-    project: "all",
-    dateFrom: "",
-    dateTo: "",
+  const [view, setView] = useState<"board" | "list">("list");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    type: "Customization" as TicketType,
+    priority: "Medium" as TicketPriority,
+    companyId: "",
   });
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-
-  const defaultCompanyId = companies[0]?.id ?? "";
-
-  const form = useForm<SupportTicketFormValues>({
-    resolver: zodResolver(ticketSchema),
-    defaultValues: {
-      title: "",
-      description: "",
-      type: "Bug",
-      priority: "Medium",
-      status: "Open",
-      companyId: defaultCompanyId,
-      projectId: "",
-      developerId: employees[0]?.id ?? "",
-      assignedUserId: "",
-      backendAssigned: false,
-      eta: "",
-    },
-  });
-
-  const watchedCompanyId = form.watch("companyId");
-  const companyProjects = useMemo(
-    () => projects.filter((p) => p.companyId === watchedCompanyId),
-    [projects, watchedCompanyId],
+  const [listFilters, setListFilters] = useSessionFilterState(
+    "erp.support.list",
+    SUPPORT_LIST_FILTER_DEFAULTS,
   );
-
-  const filterProjects = useMemo(
-    () =>
-      applied.company === "all"
-        ? projects
-        : projects.filter((p) => p.companyId === applied.company),
-    [projects, applied.company],
-  );
-
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
-
-  const enriched: EnrichedSupportTicket[] = useMemo(
-    () =>
-      tickets.map((t) => ({
-        ...t,
-        company: companies.find((c) => c.id === t.companyId)?.name ?? "—",
-        project: projects.find((p) => p.id === t.projectId)?.name ?? "—",
-        developer: employees.find((e) => e.id === t.developerId)?.name ?? "—",
-        owner: users.find((u) => u.id === t.assignedUserId)?.name ?? "Unassigned",
-      })),
-    [tickets, companies, projects, employees, users],
-  );
-
-  const stats = useMemo(() => {
-    const open = enriched.filter((t) => isTicketOpen(t));
-    return {
-      total: enriched.length,
-      open: open.length,
-      inProgress: open.filter((t) =>
-        matchesSupportKpiFilter(t, "in-progress"),
-      ).length,
-      critical: open.filter((t) => t.priority === "Critical").length,
-      resolved: enriched.filter((t) => matchesSupportKpiFilter(t, "resolved")).length,
-    };
-  }, [enriched]);
+  const { kpiFilter, companyFilter, typeFilter, priorityFilter, tableSearch } = listFilters;
 
   const setKpiFilter = useCallback(
-    (filter: SupportKpiFilter) => {
-      void navigate({ search: { filter }, replace: true });
-      window.setTimeout(() => {
-        tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 80);
-    },
-    [navigate],
+    (value: KpiFilterId) => setListFilters({ kpiFilter: value }),
+    [setListFilters],
+  );
+  const setCompanyFilter = useCallback(
+    (value: string) => setListFilters({ companyFilter: value }),
+    [setListFilters],
+  );
+  const setTypeFilter = useCallback(
+    (value: string) => setListFilters({ typeFilter: value }),
+    [setListFilters],
+  );
+  const setPriorityFilter = useCallback(
+    (value: string) => setListFilters({ priorityFilter: value }),
+    [setListFilters],
+  );
+  const setTableSearch = useCallback(
+    (value: string) => setListFilters({ tableSearch: value }),
+    [setListFilters],
   );
 
-  const typeTabFiltered = useMemo(() => {
-    if (typeTab === "list" || typeTab === "kanban") return enriched;
-    if (typeTab === "requirements") return enriched.filter((t) => t.type === "Requirement");
-    if (typeTab === "customizations") return enriched.filter((t) => t.type === "Customization");
-    return enriched.filter((t) => t.type === "Bug");
-  }, [enriched, typeTab]);
+  const kpiCounts = useMemo(
+    () => ({
+      all: erpTickets.length,
+      open: erpTickets.filter((t) => isTicketOpen(t)).length,
+      critical: erpTickets.filter((t) => t.priority === "Critical" && isTicketOpen(t)).length,
+      resolved: erpTickets.filter((t) => t.status === "Resolved" || t.status === "Closed").length,
+    }),
+    [erpTickets],
+  );
 
   const filtered = useMemo(() => {
-    return typeTabFiltered.filter((t) => {
-      if (!matchesSupportKpiFilter(t, kpiFilter)) return false;
-      if (applied.company !== "all" && t.companyId !== applied.company) return false;
-      if (applied.status !== "all" && t.status !== applied.status) return false;
-      if (applied.priority !== "all" && t.priority !== applied.priority) return false;
-      if (applied.type !== "all" && t.type !== applied.type) return false;
-      if (applied.project !== "all" && t.projectId !== applied.project) return false;
-      if (!inDateRange(t.raisedOn, applied.dateFrom, applied.dateTo)) return false;
-      return true;
+    const q = tableSearch.trim().toLowerCase();
+    return erpTickets.filter((t) => {
+      if (!matchesKpi(t, kpiFilter)) return false;
+      if (companyFilter !== "all" && t.companyId !== companyFilter) return false;
+      if (typeFilter !== "all" && t.type !== typeFilter) return false;
+      if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
+      if (!q) return true;
+      return (
+        t.title.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q) ||
+        companyName(t.companyId).toLowerCase().includes(q)
+      );
     });
-  }, [typeTabFiltered, kpiFilter, applied]);
+  }, [erpTickets, kpiFilter, companyFilter, typeFilter, priorityFilter, tableSearch, companyName]);
 
-  const selectedCount = selectedIds.size;
-  const selectedList = useMemo(() => [...selectedIds], [selectedIds]);
+  const activeFilterCount = [
+    kpiFilter !== "all",
+    companyFilter !== "all",
+    typeFilter !== "all",
+    priorityFilter !== "all",
+    Boolean(tableSearch),
+  ].filter(Boolean).length;
 
-  const ownerOptions = users.map((u) => ({ id: u.id, name: u.name }));
-
-  function applyFilters() {
-    setApplied({
-      company: companyFilter,
-      status: statusFilter,
-      priority: priorityFilter,
-      type: typeFilter,
-      project: projectFilter,
-      dateFrom,
-      dateTo,
-    });
-  }
+  const assignees = useMemo(
+    () => users.filter((u) => u.active && (u.productScope !== "crm" || u.role === "Admin")),
+    [users],
+  );
+  const companyOptions = useMemo(
+    () => [...companies].sort((a, b) => a.name.localeCompare(b.name)),
+    [companies],
+  );
 
   function clearFilters() {
-    setCompanyFilter("all");
-    setStatusFilter("all");
-    setPriorityFilter("all");
-    setTypeFilter("all");
-    setProjectFilter("all");
-    setDateFrom("");
-    setDateTo("");
-    setApplied({
-      company: "all",
-      status: "all",
-      priority: "all",
-      type: "all",
-      project: "all",
-      dateFrom: "",
-      dateTo: "",
-    });
+    setListFilters({ ...SUPPORT_LIST_FILTER_DEFAULTS });
   }
 
-  const activeFilterCount = useMemo(
-    () =>
-      [
-        applied.company !== "all",
-        applied.status !== "all",
-        applied.priority !== "all",
-        applied.type !== "all",
-        applied.project !== "all",
-        applied.dateFrom,
-        applied.dateTo,
-      ].filter(Boolean).length,
-    [applied],
-  );
-
-  function toggleSelection(id: string, checked: boolean) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  function applyFilters() {
+    tableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  function toggleAllSelection(ids: string[], checked: boolean) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const id of ids) {
-        if (checked) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
-  }
-
-  function onDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    setActiveId(null);
-    if (!over || !canManageTickets) return;
-    const status = String(over.id) as TicketStatus;
-    if ((TICKET_KANBAN_COLUMNS as readonly string[]).includes(status)) {
-      moveTicket(String(active.id), status);
-      toast.success(`Ticket moved to ${status}`);
-    }
-  }
-
-  function openCreate() {
-    if (!canManageTickets) {
-      toast.error("You do not have permission to manage tickets");
+  function createTicket() {
+    if (!form.title.trim()) {
+      toast.error("Enter a title");
       return;
     }
-    setEditing(null);
-    const companyId = companies[0]?.id ?? "";
-    form.reset({
+    if (!form.companyId) {
+      toast.error("Select a company");
+      return;
+    }
+    const today = nowIso().slice(0, 10);
+    const projectId = projects.find((project) => project.companyId === form.companyId)?.id ?? "";
+    const ticket = addTicket({
+      companyId: form.companyId,
+      projectId,
+      title: form.title.trim(),
+      description: form.description.trim() || "Support ticket",
+      type: form.type,
+      priority: form.priority,
+      status: "Open",
+      raisedOn: today,
+      eta: today,
+      developerId: currentUser?.id ?? "",
+      assignedUserId: currentUser?.id,
+    });
+    toast.success("Ticket created");
+    setCreateOpen(false);
+    setForm({
       title: "",
       description: "",
-      type: "Bug",
+      type: "Customization",
       priority: "Medium",
-      status: "Open",
-      companyId,
-      projectId: "",
-      developerId: employees[0]?.id ?? "",
-      assignedUserId: "",
-      backendAssigned: false,
-      eta: "",
+      companyId: "",
     });
-    setModalOpen(true);
+    void navigate({ to: "/support/$ticketId", params: { ticketId: ticket.id } });
   }
-
-  function openEdit(t: Ticket) {
-    setEditing(t);
-    form.reset({
-      title: t.title,
-      description: t.description ?? "",
-      type: t.type,
-      priority: t.priority,
-      status: t.status,
-      companyId: t.companyId,
-      projectId: t.projectId ?? "",
-      developerId: t.developerId,
-      assignedUserId: t.assignedUserId ?? "",
-      backendAssigned: t.backendAssigned,
-      eta: t.eta,
-    });
-    setModalOpen(true);
-  }
-
-  function onSubmit() {
-    form.handleSubmit((data) => {
-      const payload = {
-        ...data,
-        description: data.description ?? "",
-        projectId: data.projectId,
-        assignedUserId: data.assignedUserId || undefined,
-      };
-      if (editing) {
-        updateTicket(editing.id, payload);
-        toast.success("Ticket updated");
-      } else {
-        addTicket({
-          ...payload,
-          status: payload.status || "Open",
-          raisedOn: new Date().toISOString().slice(0, 10),
-        });
-        toast.success("Ticket created");
-      }
-      setModalOpen(false);
-    })();
-  }
-
-  function confirmDelete() {
-    if (deleteConfirm?.mode === "bulk") {
-      bulkDeleteTickets(selectedList);
-      toast.success(`Deleted ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-      setSelectedIds(new Set());
-    } else if (deleteConfirm?.id) {
-      deleteTicket(deleteConfirm.id);
-      toast.success("Ticket deleted");
-    }
-    setDeleteConfirm(null);
-  }
-
-  function runBulkDeveloper() {
-    if (!bulkDeveloperId) {
-      toast.error("Select a developer");
-      return;
-    }
-    bulkAssignDeveloper(selectedList, bulkDeveloperId);
-    toast.success(`Assigned developer on ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  function runBulkOwner() {
-    bulkAssignOwner(
-      selectedList,
-      bulkOwnerId === UNASSIGNED ? undefined : bulkOwnerId,
-    );
-    toast.success(`Updated owner on ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  function runBulkStatus() {
-    bulkUpdateStatus(selectedList, bulkStatus);
-    toast.success(`Updated status on ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  function runBulkPriority() {
-    bulkUpdatePriority(selectedList, bulkPriority);
-    toast.success(`Updated priority on ${selectedCount} ticket${selectedCount === 1 ? "" : "s"}`);
-    setBulkAction(null);
-    setSelectedIds(new Set());
-  }
-
-  const kpiCards = [
-    {
-      id: "all",
-      label: "Total",
-      value: stats.total,
-      icon: Archive,
-      onClick: () => setKpiFilter("all"),
-      active: kpiFilter === "all",
-    },
-    {
-      id: "open",
-      label: "Open",
-      value: stats.open,
-      tone: "text-info",
-      icon: Clock,
-      onClick: () => setKpiFilter("open"),
-      active: kpiFilter === "open",
-    },
-    {
-      id: "in-progress",
-      label: "In Progress",
-      value: stats.inProgress,
-      tone: "text-warning-foreground",
-      icon: Kanban,
-      onClick: () => setKpiFilter("in-progress"),
-      active: kpiFilter === "in-progress",
-    },
-    {
-      id: "critical",
-      label: "Critical",
-      value: stats.critical,
-      tone: "text-destructive",
-      icon: AlertTriangle,
-      onClick: () => setKpiFilter("critical"),
-      active: kpiFilter === "critical",
-    },
-    {
-      id: "resolved",
-      label: "Resolved",
-      value: stats.resolved,
-      tone: "text-success",
-      icon: List,
-      onClick: () => setKpiFilter("resolved"),
-      active: kpiFilter === "resolved",
-    },
-  ];
-
-  const TYPE_TAB_CONFIG: { id: TypeTab; label: string; icon: typeof List }[] = [
-    { id: "list", label: "All", icon: List },
-    { id: "requirements", label: "Requirements", icon: List },
-    { id: "customizations", label: "Customizations", icon: List },
-    { id: "bugs", label: "Bugs", icon: Bug },
-    { id: "kanban", label: "Kanban", icon: Kanban },
-  ];
-
-  const priorityTone = (p: TicketPriority) =>
-    p === "Critical" ? "danger" : p === "High" ? "warning" : p === "Medium" ? "info" : "muted";
 
   return (
-    <PageWrap compact>
-      <DesignTicketPageHeader
-        compact
-        title="Support Desk"
-        subtitle="Engineering tickets — bugs, customizations, requirements, and release pipeline."
-        actions={
-          canManageTickets ? (
-            <Button size="sm" className="gap-1 bg-primary" onClick={openCreate}>
+    <PageWrap compact flushTop>
+      <div className="mb-0 border-b border-border pb-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-base font-medium tracking-tight">Support Desk</h1>
+            <p className="text-xs text-muted-foreground">
+              {filtered.length} {filtered.length === 1 ? "ticket" : "tickets"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex rounded-lg border border-border/80 bg-muted/30 p-0.5">
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors",
+                  view === "list"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setView("board")}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium transition-colors",
+                  view === "board"
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Kanban className="h-3.5 w-3.5" />
+                Board
+              </button>
+            </div>
+            <Button size="sm" className="h-8 gap-1 bg-primary px-3 text-xs" onClick={() => setCreateOpen(true)}>
               <Plus className="h-3.5 w-3.5" />
-              New Ticket
+              New ticket
             </Button>
-          ) : undefined
-        }
-      />
+          </div>
+        </div>
 
-      <div className="mb-3">
-        <DesignTicketKpiGrid items={kpiCards} columns={5} size="compact" />
+        <div
+          role="tablist"
+          aria-label="Support ticket filters"
+          className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+        >
+          {KPI_CHIPS.map((chip) => {
+            const active = kpiFilter === chip.id;
+            const tone = filterTone(chip.id);
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setKpiFilter(chip.id)}
+                className={cn(
+                  "flex min-h-[3.25rem] min-w-0 flex-col justify-center rounded-lg border bg-card px-2.5 py-2 text-left shadow-sm transition-all",
+                  "hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                  active
+                    ? "border-primary/40 bg-primary/5 ring-1 ring-primary/20"
+                    : "border-border/80",
+                )}
+              >
+                <span className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                  {chip.label}
+                </span>
+                <span
+                  className={cn(
+                    "mt-1 text-lg font-semibold tabular-nums leading-none",
+                    FILTER_BOX_COUNT_TONE[tone],
+                  )}
+                >
+                  {kpiCounts[chip.id]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <DesignTicketTabNav
-        compact
-        tabs={TYPE_TAB_CONFIG}
-        activeId={typeTab}
-        onChange={(id) => setTypeTab(id as TypeTab)}
-      />
-
-      {typeTab === "kanban" ? (
-        <motion.div
-          variants={ticketSectionVariants}
-          initial="hidden"
-          animate="show"
-        >
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCorners}
-            onDragStart={(e) => setActiveId(String(e.active.id))}
-            onDragEnd={onDragEnd}
-          >
-            <SupportKanbanBoard
-              tickets={typeTabFiltered.filter((t) => matchesSupportKpiFilter(t, kpiFilter))}
-              activeId={activeId}
-            />
-            <DragOverlay>
-              <SupportKanbanOverlay ticket={enriched.find((t) => t.id === activeId)} />
-            </DragOverlay>
-          </DndContext>
-        </motion.div>
-      ) : (
-        <>
-          <DesignTicketFilterBar
-            compact
-            className="xl:grid-cols-6"
-            activeFilterCount={activeFilterCount}
-            onClear={clearFilters}
-            onApply={applyFilters}
-            resultCount={filtered.length}
-            resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
-          >
-            <DesignTicketFilterField label="Company" compact>
-              <DesignTicketSelect
-                compact
-                value={companyFilter}
-                onChange={(v) => {
-                  setCompanyFilter(v);
-                  if (v !== companyFilter) setProjectFilter("all");
-                }}
-                options={[
-                  { value: "all", label: "All companies" },
-                  ...companies.map((c) => ({ value: c.id, label: c.name })),
-                ]}
-              />
-            </DesignTicketFilterField>
-            <DesignTicketFilterField label="Status" compact>
-              <DesignTicketSelect
-                compact
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={[
-                  { value: "all", label: "All statuses" },
-                  ...TICKET_KANBAN_COLUMNS.map((s) => ({ value: s, label: s })),
-                ]}
-              />
-            </DesignTicketFilterField>
-            <DesignTicketFilterField label="Priority" compact>
-              <DesignTicketSelect
-                compact
-                value={priorityFilter}
-                onChange={setPriorityFilter}
-                options={[
-                  { value: "all", label: "All priorities" },
-                  ...SUPPORT_PRIORITIES.map((p) => ({ value: p, label: p })),
-                ]}
-              />
-            </DesignTicketFilterField>
-            <DesignTicketFilterField label="Type" compact>
-              <DesignTicketSelect
-                compact
-                value={typeFilter}
-                onChange={setTypeFilter}
-                options={[
-                  { value: "all", label: "All types" },
-                  ...SUPPORT_TYPES.map((t) => ({ value: t, label: t })),
-                ]}
-              />
-            </DesignTicketFilterField>
-            <DesignTicketDateField
+      {view === "list" ? (
+        <div className="-mx-3 sm:-mx-4 lg:-mx-5">
+          <div className="px-3 sm:px-4 lg:px-5">
+            <DesignTicketFilterBar
+              variant="inline"
               compact
-              label="Raised from"
-              value={dateFrom}
-              onChange={setDateFrom}
-              placeholder="From"
-            />
-            <DesignTicketDateField
-              compact
-              label="Raised to"
-              value={dateTo}
-              onChange={setDateTo}
-              placeholder="To"
-            />
-            <DesignTicketFilterField label="Project" className="sm:col-span-2 lg:col-span-3" compact>
-              <DesignTicketSelect
-                compact
-                value={projectFilter}
-                onChange={setProjectFilter}
-                options={[
-                  { value: "all", label: "All projects" },
-                  ...filterProjects.map((p) => ({ value: p.id, label: p.name })),
-                ]}
-              />
-            </DesignTicketFilterField>
-          </DesignTicketFilterBar>
-
-          <div ref={tableRef}>
-            <DesignTicketSection title={supportKpiFilterLabel(kpiFilter)} delay={0.06} compact>
-              {selectedCount > 0 && canManageTickets ? (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-1.5"
-                >
-                  <span className="text-xs font-medium">{selectedCount} selected</span>
-                  <Button size="sm" variant="outline" className="gap-1" onClick={() => setBulkAction("developer")}>
-                    <UserPlus className="h-3.5 w-3.5" />
-                    Assign dev
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setBulkAction("owner")}>
-                    Assign owner
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setBulkAction("status")}>
-                    Change status
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setBulkAction("priority")}>
-                    Change priority
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive"
-                    onClick={() => setDeleteConfirm({ mode: "bulk" })}
-                  >
-                    <Trash2 className="mr-1 h-3.5 w-3.5" />
-                    Delete
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                    Clear
-                  </Button>
-                </motion.div>
-              ) : null}
-
-              {filtered.length === 0 ? (
-                <EmptyState
-                  title="No tickets match"
-                  description="Try another KPI card, clear filters, or create a new ticket."
-                  actionLabel={canManageTickets ? "New Ticket" : undefined}
-                  onAction={canManageTickets ? openCreate : undefined}
-                />
-              ) : (
-                <div className="card-soft overflow-hidden p-0.5">
-                  <DataTable
-                    data={filtered}
-                    getRowId={(r) => r.id}
-                    searchKeys={["id", "title", "company", "project", "developer", "owner", "description"]}
-                    pageSize={15}
-                    density="compact"
-                    selection={
-                      canManageTickets
-                        ? {
-                            selectedIds,
-                            onToggle: toggleSelection,
-                            onToggleAll: toggleAllSelection,
-                          }
-                        : undefined
-                    }
-                    onRowClick={(row) =>
-                      void navigate({ to: "/support/$ticketId", params: { ticketId: row.id } })
-                    }
-                    columns={[
-                      {
-                        key: "id",
-                        header: "ID",
-                        render: (r) => <span className="font-medium text-primary">{r.id}</span>,
-                        sortable: true,
-                      },
-                      {
-                        key: "type",
-                        header: "Type",
-                        render: (r) => (
-                          <Pill tone={r.type === "Bug" ? "danger" : "info"} className="text-[10px] px-1.5 py-px">
-                            {r.type}
-                          </Pill>
-                        ),
-                      },
-                      {
-                        key: "title",
-                        header: "Title",
-                        render: (r) => (
-                          <span className="line-clamp-1 max-w-[180px] font-medium" title={r.title}>
-                            {r.title}
-                          </span>
-                        ),
-                        sortable: true,
-                      },
-                      {
-                        key: "priority",
-                        header: "Pri",
-                        render: (r) => (
-                          <Pill tone={priorityTone(r.priority)} className="text-[10px] px-1.5 py-px">
-                            {r.priority}
-                          </Pill>
-                        ),
-                      },
-                      { key: "status", header: "Status", render: (r) => r.status, sortable: true },
-                      {
-                        key: "company",
-                        header: "Company",
-                        render: (r) => <span className="line-clamp-1 max-w-[100px]">{r.company}</span>,
-                        sortable: true,
-                      },
-                      {
-                        key: "project",
-                        header: "Project",
-                        render: (r) => <span className="line-clamp-1 max-w-[100px]">{r.project}</span>,
-                      },
-                      { key: "developer", header: "Dev", render: (r) => r.developer },
-                      { key: "owner", header: "Owner", render: (r) => r.owner },
-                      {
-                        key: "raisedOn",
-                        header: "Raised",
-                        render: (r) => formatDate(r.raisedOn),
-                        sortable: true,
-                      },
-                      { key: "eta", header: "ETA", render: (r) => (r.eta ? formatDate(r.eta) : "—") },
-                    ]}
-                    actions={
-                      canManageTickets
-                        ? (row) => (
-                            <SupportRowActions
-                              employees={employees}
-                              owners={ownerOptions}
-                              currentUserId={currentUser?.id}
-                              onAssignDeveloper={(id) => {
-                                updateTicket(row.id, { developerId: id });
-                                toast.success("Developer assigned");
-                              }}
-                              onAssignOwner={(id) => {
-                                updateTicket(row.id, { assignedUserId: id });
-                                toast.success("Owner assigned");
-                              }}
-                              onStatus={(status) => {
-                                moveTicket(row.id, status);
-                                toast.success(`Status → ${status}`);
-                              }}
-                              onPriority={(priority) => {
-                                updateTicket(row.id, { priority });
-                                toast.success("Priority updated");
-                              }}
-                              onEdit={() => openEdit(row)}
-                              onDelete={() => setDeleteConfirm({ mode: "single", id: row.id })}
-                            />
-                          )
-                        : undefined
-                    }
+              className="xl:grid-cols-3"
+              activeFilterCount={activeFilterCount}
+              onClear={clearFilters}
+              onApply={applyFilters}
+              resultCount={filtered.length}
+              resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
+              trailing={
+                <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    value={tableSearch}
+                    onChange={(e) => setTableSearch(e.target.value)}
+                    placeholder="Search tickets…"
+                    aria-label="Search tickets"
+                    className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
                   />
                 </div>
-              )}
-            </DesignTicketSection>
+              }
+            >
+              <DesignTicketFilterField label="Company" compact>
+                <DesignTicketSelect
+                  compact
+                  value={companyFilter}
+                  onChange={setCompanyFilter}
+                  options={[
+                    { value: "all", label: "All companies" },
+                    ...companyOptions.map((company) => ({ value: company.id, label: company.name })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Type" compact>
+                <DesignTicketSelect
+                  compact
+                  value={typeFilter}
+                  onChange={setTypeFilter}
+                  options={[
+                    { value: "all", label: "All types" },
+                    ...SUPPORT_TYPES.map((t) => ({ value: t, label: t })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+              <DesignTicketFilterField label="Priority" compact>
+                <DesignTicketSelect
+                  compact
+                  value={priorityFilter}
+                  onChange={setPriorityFilter}
+                  options={[
+                    { value: "all", label: "All priorities" },
+                    ...SUPPORT_PRIORITIES.map((p) => ({ value: p, label: p })),
+                  ]}
+                />
+              </DesignTicketFilterField>
+            </DesignTicketFilterBar>
           </div>
 
-          <div className="mt-3">
-            <DesignTicketInfoBanner compact>
-              Drag tickets on the Kanban board to move them through the release pipeline. Bulk actions
-              apply to selected rows in the list view.
-            </DesignTicketInfoBanner>
+          <div ref={tableRef} className="min-w-0">
+            {erpTickets.length === 0 ? (
+              <div className="px-3 sm:px-4 lg:px-5">
+                <EmptyState
+                  title="No support tickets yet"
+                  description="Create a ticket for an ERP company."
+                  actionLabel="New ticket"
+                  onAction={() => setCreateOpen(true)}
+                />
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="px-3 sm:px-4 lg:px-5">
+                <EmptyState
+                  title="No matching tickets"
+                  description="Try another filter or clear your search."
+                  actionLabel="Clear filters"
+                  onAction={clearFilters}
+                />
+              </div>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, ease: TICKET_EASE }}
+                className="bg-card [&_tbody_tr]:bg-card [&_thead]:bg-card"
+              >
+                <DataTable
+                  flush
+                  data={filtered}
+                  getRowId={(t) => t.id}
+                  hideSearch
+                  density="compact"
+                  pageSize={25}
+                  onRowClick={(t) =>
+                    void navigate({ to: "/support/$ticketId", params: { ticketId: t.id } })
+                  }
+                  columns={[
+                    {
+                      key: "title",
+                      header: "Ticket",
+                      sortable: true,
+                      render: (t) => (
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-medium">{t.title}</div>
+                          <div className="text-[10px] text-muted-foreground">{t.type}</div>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: "company",
+                      header: "Company",
+                      sortable: true,
+                      render: (t) => <span className="text-xs">{companyName(t.companyId)}</span>,
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
+                      sortable: true,
+                      render: (t) => (
+                        <select
+                          className="h-7 rounded border bg-background px-1.5 text-[11px]"
+                          value={t.status}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            updateTicket(t.id, { status: e.target.value as TicketStatus })
+                          }
+                        >
+                          {TICKET_KANBAN_COLUMNS.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      ),
+                    },
+                    {
+                      key: "priority",
+                      header: "Priority",
+                      sortable: true,
+                      render: (t) => (
+                        <Pill tone={t.priority === "Critical" ? "danger" : "accent"} className="text-[10px]">
+                          {t.priority}
+                        </Pill>
+                      ),
+                    },
+                    {
+                      key: "raised",
+                      header: "Raised",
+                      sortable: true,
+                      render: (t) => (
+                        <span className="text-xs text-muted-foreground">{formatDate(t.raisedOn)}</span>
+                      ),
+                    },
+                  ]}
+                />
+              </motion.div>
+            )}
           </div>
-        </>
+        </div>
+      ) : erpTickets.length === 0 ? (
+        <div className="px-3 pt-3 sm:px-4 lg:px-5">
+          <EmptyState
+            title="No support tickets yet"
+            description="Create a ticket for an ERP company."
+            actionLabel="New ticket"
+            onAction={() => setCreateOpen(true)}
+          />
+        </div>
+      ) : (
+        <div className="grid gap-2 px-3 pt-3 sm:px-4 md:grid-cols-2 xl:grid-cols-5 lg:px-5">
+          {TICKET_KANBAN_COLUMNS.map((status) => {
+            const col = filtered.filter((t) => t.status === status);
+            return (
+              <div key={status} className="rounded-lg border border-border/80 bg-card p-2 shadow-sm">
+                <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {status}
+                  </span>
+                  <span className="text-[10px] tabular-nums text-muted-foreground">{col.length}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {col.length === 0 ? (
+                    <p className="py-4 text-center text-[10px] text-muted-foreground">Empty</p>
+                  ) : (
+                    col.map((t) => (
+                      <Link
+                        key={t.id}
+                        to="/support/$ticketId"
+                        params={{ ticketId: t.id }}
+                        className="block rounded-md border border-border/60 bg-background p-2 transition-colors hover:border-primary/40"
+                      >
+                        <div className="text-xs font-medium leading-snug">{t.title}</div>
+                        <div className="mt-1 text-[10px] text-muted-foreground">
+                          {companyName(t.companyId)}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          <Pill tone="accent" className="text-[9px]">
+                            {t.priority}
+                          </Pill>
+                          <Pill tone="muted" className="text-[9px]">
+                            {t.type}
+                          </Pill>
+                        </div>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
-      <div className="mt-3">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="w-full gap-1.5"
-          onClick={() => setShowClientTickets((v) => !v)}
-        >
-          {showClientTickets ? "Hide" : "Show"} client tickets (Ticket Tracking)
-        </Button>
-        <AnimatePresence>
-          {showClientTickets ? (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <SupportClientTicketsSection />
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </div>
-
       <EntityFormModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        title={editing ? "Edit Ticket" : "New Ticket"}
-        onSubmit={onSubmit}
-        submitLabel={editing ? "Save changes" : "Create ticket"}
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        title="New support ticket"
+        submitLabel="Create"
+        onSubmit={createTicket}
       >
-        <SupportTicketForm
-          form={form}
-          companies={companies}
-          companyProjects={companyProjects}
-          employees={employees}
-          users={users}
-          onCompanyChange={(companyId) => {
-            void companyId;
-            form.setValue("projectId", "", { shouldDirty: true });
-          }}
-        />
+        <div className="grid gap-2">
+          <label className="text-xs font-medium">
+            Company
+            <select
+              className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+              value={form.companyId}
+              onChange={(e) => setForm({ ...form, companyId: e.target.value })}
+            >
+              <option value="">Select company</option>
+              {companyOptions.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-medium">
+            Title
+            <input
+              className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+              value={form.title}
+              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              placeholder="Brief summary"
+            />
+          </label>
+          <label className="text-xs font-medium">
+            Description
+            <textarea
+              className="mt-1 min-h-[80px] w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs font-medium">
+              Type
+              <select
+                className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                value={form.type}
+                onChange={(e) => setForm({ ...form, type: e.target.value as TicketType })}
+              >
+                {SUPPORT_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-medium">
+              Priority
+              <select
+                className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
+                value={form.priority}
+                onChange={(e) => setForm({ ...form, priority: e.target.value as TicketPriority })}
+              >
+                {SUPPORT_PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {assignees.length ? (
+            <p className="text-[11px] text-muted-foreground">
+              Assigned to you by default. Reassign from the ticket detail.
+            </p>
+          ) : null}
+        </div>
       </EntityFormModal>
-
-      <ConfirmDeleteDialog
-        open={deleteConfirm != null}
-        onOpenChange={(open) => !open && setDeleteConfirm(null)}
-        title={deleteConfirm?.mode === "bulk" ? `Delete ${selectedCount} tickets?` : "Delete ticket?"}
-        description="This permanently removes the ticket and its activity history."
-        onConfirm={confirmDelete}
-      />
-
-      <Dialog open={bulkAction === "developer"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Assign developer ({selectedCount})</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Developer">
-            <DesignTicketSelect
-              value={bulkDeveloperId}
-              onChange={setBulkDeveloperId}
-              options={employees.map((e) => ({ value: e.id, label: e.name }))}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>Cancel</Button>
-            <Button onClick={runBulkDeveloper}>Assign</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={bulkAction === "owner"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Assign owner ({selectedCount})</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Internal owner">
-            <DesignTicketSelect
-              value={bulkOwnerId}
-              onChange={setBulkOwnerId}
-              options={[
-                { value: UNASSIGNED, label: "Unassigned" },
-                ...users.map((u) => ({ value: u.id, label: u.name })),
-              ]}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>Cancel</Button>
-            <Button onClick={runBulkOwner}>Assign</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={bulkAction === "status"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Change status ({selectedCount})</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Status">
-            <DesignTicketSelect
-              value={bulkStatus}
-              onChange={(v) => setBulkStatus(v as TicketStatus)}
-              options={TICKET_KANBAN_COLUMNS.map((s) => ({ value: s, label: s }))}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>Cancel</Button>
-            <Button onClick={runBulkStatus}>Update</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={bulkAction === "priority"} onOpenChange={(open) => !open && setBulkAction(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Change priority ({selectedCount})</DialogTitle>
-          </DialogHeader>
-          <DesignTicketFilterField label="Priority">
-            <DesignTicketSelect
-              value={bulkPriority}
-              onChange={(v) => setBulkPriority(v as TicketPriority)}
-              options={SUPPORT_PRIORITIES.map((p) => ({ value: p, label: p }))}
-            />
-          </DesignTicketFilterField>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkAction(null)}>Cancel</Button>
-            <Button onClick={runBulkPriority}>Update</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </PageWrap>
-  );
-}
-
-function SupportRowActions({
-  employees,
-  owners,
-  currentUserId,
-  onAssignDeveloper,
-  onAssignOwner,
-  onStatus,
-  onPriority,
-  onEdit,
-  onDelete,
-}: {
-  employees: { id: string; name: string }[];
-  owners: { id: string; name: string }[];
-  currentUserId?: string;
-  onAssignDeveloper: (developerId: string) => void;
-  onAssignOwner: (ownerId: string | undefined) => void;
-  onStatus: (status: TicketStatus) => void;
-  onPriority: (priority: TicketPriority) => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="ghost" className="h-8 w-8" onClick={(e) => e.stopPropagation()}>
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuItem onClick={onEdit}>Edit ticket</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Assignment
-        </DropdownMenuLabel>
-        {currentUserId && owners.some((o) => o.id === currentUserId) ? (
-          <DropdownMenuItem onClick={() => onAssignOwner(currentUserId)}>
-            <UserPlus className="mr-2 h-4 w-4" />
-            Assign to me
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Assign developer…</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-h-64 overflow-y-auto">
-            {employees.map((e) => (
-              <DropdownMenuItem key={e.id} onClick={() => onAssignDeveloper(e.id)}>
-                {e.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Assign owner…</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-h-64 overflow-y-auto">
-            <DropdownMenuItem onClick={() => onAssignOwner(undefined)}>Unassigned</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            {owners.map((o) => (
-              <DropdownMenuItem key={o.id} onClick={() => onAssignOwner(o.id)}>
-                {o.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">
-          Ticket
-        </DropdownMenuLabel>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Change status</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {TICKET_KANBAN_COLUMNS.map((s) => (
-              <DropdownMenuItem key={s} onClick={() => onStatus(s)}>
-                {s}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Change priority</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
-            {SUPPORT_PRIORITIES.map((p) => (
-              <DropdownMenuItem key={p} onClick={() => onPriority(p)}>
-                {p}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={onDelete}>
-          <Trash2 className="mr-2 h-4 w-4" />
-          Delete
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
