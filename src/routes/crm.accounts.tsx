@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { CrmAccountAnalysis } from "@/components/crm/crm-account-analysis";
 import { CrmAccountApiKeyBulkUploadModal } from "@/components/crm/crm-account-api-key-bulk-upload-modal";
 import { CrmAccountBulkUploadModal } from "@/components/crm/crm-account-bulk-upload-modal";
 import { CrmAccountClientTransferModal } from "@/components/crm/crm-account-client-transfer-modal";
@@ -540,6 +541,7 @@ function CrmAccountsPage() {
     [setListFilters],
   );
 
+  const [pageTab, setPageTab] = useState<"list" | "analysis">("list");
   const [modalOpen, setModalOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkUpdateOpen, setBulkUpdateOpen] = useState(false);
@@ -988,7 +990,9 @@ function CrmAccountsPage() {
           <div className="min-w-0">
             <h1 className="text-base font-medium tracking-tight">CRM Accounts</h1>
             <p className="text-xs text-muted-foreground">
-              {filtered.length} {filtered.length === 1 ? "account" : "accounts"}
+              {pageTab === "analysis"
+                ? "Account analysis"
+                : `${filtered.length} ${filtered.length === 1 ? "account" : "accounts"}`}
             </p>
           </div>
           <PhoneToolbar
@@ -1073,6 +1077,35 @@ function CrmAccountsPage() {
           </PhoneToolbar>
         </div>
 
+        <div className="mt-2 flex gap-4" role="tablist" aria-label="Accounts views">
+          {(
+            [
+              { id: "list", label: "Accounts List" },
+              { id: "analysis", label: "Account Analysis" },
+            ] as const
+          ).map((tab) => {
+            const active = pageTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setPageTab(tab.id)}
+                className={cn(
+                  "-mb-2 border-b-2 pb-1.5 text-sm transition-colors",
+                  active
+                    ? "border-primary font-medium text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {pageTab === "list" ? (
         <div className="mt-2 flex items-stretch gap-1.5">
           <div
             role="tablist"
@@ -1123,8 +1156,10 @@ function CrmAccountsPage() {
             </span>
           </div>
         </div>
+        ) : null}
       </div>
 
+      {pageTab === "list" ? (
       <div className="-mx-3 sm:-mx-4 lg:-mx-5">
         <div className="px-3 sm:px-4 lg:px-5">
           <DesignTicketFilterBar
@@ -1687,6 +1722,9 @@ function CrmAccountsPage() {
           )}
         </div>
       </div>
+      ) : (
+        <CrmAccountAnalysis rows={rows} />
+      )}
 
       <CrmAccountWhatsappSyncModal
         open={whatsappSyncOpen}
