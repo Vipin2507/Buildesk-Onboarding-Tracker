@@ -93,6 +93,11 @@ function statusLabel(status: string) {
   return crmAccountStatusLabel(status);
 }
 
+function chartLabel(status: string) {
+  if (status === "suspend_and_close") return "Suspend & Close";
+  return statusLabel(status);
+}
+
 function buildGrouped(rows: CrmAccountRow[], keyOf: (row: CrmAccountRow) => string): GroupRow[] {
   const buckets = new Map<string, GroupRow>();
   for (const row of rows) {
@@ -233,7 +238,7 @@ export function CrmAccountAnalysis({ rows }: { rows: CrmAccountRow[] }) {
 
   const statusMix = STATUS_SERIES.map((series) => ({
     ...series,
-    label: statusLabel(series.key),
+    label: chartLabel(series.key),
     value: filtered.filter((row) => row.status === series.key).length,
   })).filter((series) => series.value > 0);
 
@@ -478,7 +483,7 @@ function KpiCard({
         <div className="aa-kpi-hint">{hint}</div>
       </div>
       <div className="aa-kpi-icon" aria-hidden>
-        <Icon className="h-4 w-4" />
+        <Icon className="h-3.5 w-3.5" />
       </div>
     </article>
   );
@@ -524,7 +529,7 @@ function PeopleChartCard({
                   }
                 >
                   <span className={cn("aa-dot", series.swatch)} />
-                  {statusLabel(series.key)}
+                  {chartLabel(series.key)}
                 </button>
               );
             })}
@@ -578,7 +583,7 @@ function StackedBars({ data, hidden }: { data: GroupRow[]; hidden: CrmAccount["s
                 )
               }
             >
-              <div className="aa-name">{row.name}</div>
+              <div className="aa-name" title={row.name}>{row.name}</div>
               <div className="aa-track" aria-hidden>
                 {parts.map((part) => (
                   <motion.div
@@ -646,7 +651,7 @@ function RegionChart({
                 )
               }
             >
-              <span className="aa-name">{row.name}</span>
+              <span className="aa-name" title={row.name}>{row.name}</span>
               <span className="aa-track" aria-hidden>
                 <motion.span
                   className="aa-region-fill"
@@ -821,7 +826,7 @@ function StatusMixCard({
               onClick={() => onSelect(slice.key)}
             >
               <span className="aa-dot" style={{ background: slice.stroke }} />
-              <span className="truncate">{slice.label}</span>
+              <span className="min-w-0 truncate">{slice.label}</span>
               <em>
                 {formatCount(slice.value)} ({percentLabel(slice.value, total)})
               </em>
@@ -870,7 +875,7 @@ function DonutArc({
       r={72}
       fill="none"
       stroke={color}
-      strokeWidth="18"
+      strokeWidth="14"
       strokeDasharray={dasharray}
       strokeDashoffset={dashoffset}
       onMouseEnter={onEnter}
