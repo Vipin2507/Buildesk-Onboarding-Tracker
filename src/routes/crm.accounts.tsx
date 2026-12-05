@@ -999,12 +999,32 @@ function CrmAccountsPage() {
             className="max-md:w-full"
             moreLabel="More account actions"
             primary={
-              <Button size="sm" className="h-8 gap-1 bg-primary px-3 text-xs" onClick={openCreate}>
-                <Plus className="h-3.5 w-3.5" />
-                Add account
-              </Button>
+              pageTab === "analysis" ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 gap-1 px-3 text-xs"
+                    onClick={() => setExportOpen(true)}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export Report
+                  </Button>
+                  <Button size="sm" className="h-8 gap-1 bg-primary px-3 text-xs" onClick={openCreate}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Add account
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" className="h-8 gap-1 bg-primary px-3 text-xs" onClick={openCreate}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Add account
+                </Button>
+              )
             }
           >
+            {pageTab === "list" ? (
+            <>
             <Button
               size="sm"
               variant="outline"
@@ -1074,6 +1094,8 @@ function CrmAccountsPage() {
               <Upload className="h-3.5 w-3.5" />
               Bulk upload
             </Button>
+            </>
+            ) : null}
           </PhoneToolbar>
         </div>
 
