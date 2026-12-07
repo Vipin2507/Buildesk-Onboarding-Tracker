@@ -543,15 +543,27 @@ function CrmUsagePage() {
           <div className="usage-sync">
             <span className={cn("usage-live", syncDot)} />
             <b>{sync?.lastDay ? `Synced ${sync.lastDay}` : sync?.status === "running" ? "Syncing" : "Nightly sync"}</b>
-            {syncCounts.updated != null ? <span className="tabular-nums">{syncCounts.updated} updated</span> : null}
+            {syncCounts.updated != null ? <span className="tabular-nums">{syncCounts.updated} saved</span> : null}
             {syncCounts.failed != null && syncCounts.failed > 0 ? (
-              <span className="usage-fail">{syncCounts.failed} failed</span>
+              <span
+                className="usage-fail"
+                title={
+                  sync?.lastDay
+                    ? `${syncCounts.failed} accounts were not saved for ${sync.lastDay}. Fill missing days retries them.`
+                    : `${syncCounts.failed} accounts were not saved.`
+                }
+              >
+                {syncCounts.failed} not saved
+              </span>
             ) : null}
             <span className="usage-tip">
               <button type="button" aria-label="How nightly usage sync works">
                 <Info className="h-3 w-3" />
               </button>
               <span role="tooltip" className="usage-tip-panel">
+                {syncCounts.failed != null && syncCounts.failed > 0
+                  ? `${syncCounts.failed} not saved means the nightly job could not store ${sync?.lastDay ?? "that day"} for those accounts. A failed fetch keeps the last good day when one already exists. `
+                  : ""}
                 {SYNC_NOTE}
                 {sync?.message ? ` ${sync.message}` : ""}
               </span>
@@ -731,11 +743,11 @@ function CrmUsagePage() {
             onClick={() => setFilters({ card: item.id })}
             className={cn("usage-kpi", KPI_TONE[item.id], card === item.id && "is-on")}
           >
-            <div className="usage-kpi-top">
-              <span className="usage-kpi-label">{item.label}</span>
+            <span className="usage-kpi-label">{item.label}</span>
+            <span className="usage-kpi-main">
+              <span className="usage-kpi-value">{loading ? "—" : item.value}</span>
               <span className="usage-kpi-badge">{loading ? "—" : shareOf(item.value, counts.all)}</span>
-            </div>
-            <div className="usage-kpi-value">{loading ? "—" : item.value}</div>
+            </span>
           </button>
         ))}
       </div>

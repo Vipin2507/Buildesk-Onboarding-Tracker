@@ -2419,7 +2419,7 @@ button.aa-row:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .usage-head-title {
@@ -2547,7 +2547,7 @@ button.aa-row:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .usage-windows {
@@ -2700,19 +2700,23 @@ button.aa-row:focus-visible {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .usage-kpi {
   position: relative;
+  display: flex;
+  min-height: 58px;
+  flex-direction: column;
+  justify-content: space-between;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   background: var(--bg-surface);
-  padding: 7px 8px 6px;
+  padding: 8px 10px 7px;
   text-align: left;
   cursor: pointer;
-  transition: transform 220ms var(--ease-out), border-color 220ms var(--ease-out), background 220ms var(--ease-out);
+  transition: border-color 220ms var(--ease-out), background 220ms var(--ease-out);
 }
 
 .usage-kpi::before {
@@ -2738,15 +2742,8 @@ button.aa-row:focus-visible {
   background: var(--primary-50);
 }
 
-.usage-kpi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-width: 0;
-}
-
 .usage-kpi-label {
+  display: block;
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
@@ -2756,14 +2753,21 @@ button.aa-row:focus-visible {
   white-space: nowrap;
 }
 
+.usage-kpi-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .usage-kpi-value {
-  margin-top: 1px;
   color: var(--text-primary);
   font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-  line-height: 1.1;
+  line-height: 1;
 }
 
 .usage-kpi-badge {
@@ -2774,6 +2778,7 @@ button.aa-row:focus-visible {
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  line-height: 16px;
 }
 
 .usage-kpi.tone-brand .usage-kpi-badge { background: var(--primary-100); color: var(--primary-700); }
@@ -2790,7 +2795,7 @@ button.aa-row:focus-visible {
 
 .usage-table thead th,
 .usage-table tbody td {
-  padding: 6px 8px;
+  padding: 8px 10px;
 }
 
 .usage-table thead th {
@@ -2801,30 +2806,38 @@ button.aa-row:focus-visible {
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
+  vertical-align: middle;
 }
 
 .usage-table thead th > span {
   display: inline-flex;
-  width: auto;
-  max-width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 2px;
 }
 
 .usage-table thead th.usage-num,
 .usage-table tbody td.usage-num {
-  text-align: right;
+  text-align: center;
 }
 
 .usage-table thead th.usage-num > span {
-  width: 100%;
-  justify-content: flex-end;
+  justify-content: center;
 }
 
 .usage-table tbody td {
   color: var(--text-primary);
+  vertical-align: top;
   transition: background 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+}
+
+.usage-table tbody td.usage-num .usage-metric,
+.usage-table tbody td.usage-num .usage-users {
+  line-height: 16px;
 }
 
 .usage-table tbody tr { transition: background 220ms var(--ease-out); }
