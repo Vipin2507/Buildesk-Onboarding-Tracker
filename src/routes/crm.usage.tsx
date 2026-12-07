@@ -146,14 +146,6 @@ const KPI_TONE: Record<CardId, string> = {
   disconnected: "tone-muted",
 };
 
-const METRIC_SORTS = [
-  ["activeUsers", "Users"],
-  ["leads", "Leads"],
-  ["followups", "Follow-ups"],
-  ["bookings", "Bookings"],
-  ["calls", "Calls"],
-] as const;
-
 function parseSyncCounts(message: string) {
   const updated = message.match(/(\d+)\s+updated/i)?.[1];
   const failed = message.match(/(\d+)\s+failed/i)?.[1];
@@ -171,6 +163,15 @@ function shareOf(value: number, total: number) {
 
 function formatCount(value: number) {
   return value.toLocaleString("en-IN");
+}
+
+function countCell(value: number) {
+  const missing = value < 0;
+  return (
+    <span className={cn("usage-metric", (missing || value === 0) && "is-zero")}>
+      {missing ? "—" : formatCount(value)}
+    </span>
+  );
 }
 
 function usageVisual(tag: string) {
@@ -534,12 +535,6 @@ function CrmUsagePage() {
     });
   }
 
-  function toggleMetricSort(key: string) {
-    setTableSort((current) =>
-      current?.key === key ? { key, dir: current.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" },
-    );
-  }
-
   return (
     <PageWrap className="usage-page">
       <header className="usage-head">
@@ -736,9 +731,11 @@ function CrmUsagePage() {
             onClick={() => setFilters({ card: item.id })}
             className={cn("usage-kpi", KPI_TONE[item.id], card === item.id && "is-on")}
           >
-            <div className="usage-kpi-label">{item.label}</div>
+            <div className="usage-kpi-top">
+              <span className="usage-kpi-label">{item.label}</span>
+              <span className="usage-kpi-badge">{loading ? "—" : shareOf(item.value, counts.all)}</span>
+            </div>
             <div className="usage-kpi-value">{loading ? "—" : item.value}</div>
-            <span className="usage-kpi-badge">{loading ? "—" : shareOf(item.value, counts.all)}</span>
           </button>
         ))}
       </div>
@@ -747,7 +744,7 @@ function CrmUsagePage() {
       <DataTable
         key={tableSort ? `${tableSort.key}:${tableSort.dir}` : "board"}
         data={sortedRows}
-        density="default"
+        density="compact"
         layout="fixed"
         hideSearch
         searchQuery={query}
@@ -787,20 +784,26 @@ function CrmUsagePage() {
             key: "name",
             header: "Account",
             sortable: true,
-            className: "w-[26%]",
+            className: "w-[24%]",
             render: (row) => {
               const coverage = row.expectedDays > 0 ? Math.min(100, Math.round((row.savedDays / row.expectedDays) * 100)) : 0;
               const complete = row.expectedDays > 0 && row.savedDays >= row.expectedDays && row.failedDays === 0;
+              const licensed = row.licensedUsers || 0;
+              const detail = [
+                row.city,
+                row.salesManagerName,
+                row.supportManager1 ? `S1 ${row.supportManager1}` : "",
+                row.supportManager2 ? `S2 ${row.supportManager2}` : "",
+                `${licensed} users`,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <div className="min-w-0">
                   <div className="usage-account" title={row.name}>{row.name}</div>
-                  <div className="usage-meta">
+                  <div className="usage-meta" title={detail}>
                     <span className={stageClass(row.status)}>{crmAccountStatusLabel(row.status)}</span>
-                    {row.city ? <span>{row.city}</span> : null}
-                    {row.salesManagerName ? <span>{row.salesManagerName}</span> : null}
-                    {row.supportManager1 ? <span>S1 {row.supportManager1}</span> : null}
-                    {row.supportManager2 ? <span>S2 {row.supportManager2}</span> : null}
-                    <span>{row.licensedUsers || 0} users</span>
+                    {detail ? <span className="usage-meta-rest">{detail}</span> : null}
                   </div>
                   <div className={cn("usage-coverage", !complete && "is-gap")}>
                     <div className="usage-coverage-track">
@@ -810,63 +813,69 @@ function CrmUsagePage() {
                       {row.savedDays}/{row.expectedDays}
                     </span>
                   </div>
+                  <div className="usage-phone">
+                    <span>
+                      Calls {row.calls >= 0 ? formatCount(row.calls) : "—"}
+                    </span>
+                    <p>{row.focus}</p>
+                  </div>
                 </div>
               );
             },
           },
           {
-            key: "activity",
-            header: (
-              <span className="usage-metric-heads">
-                {METRIC_SORTS.map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    className={cn("usage-metric-head", tableSort?.key === key && "is-on")}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleMetricSort(key);
-                    }}
-                  >
-                    {label}
-                    {tableSort?.key === key ? (tableSort.dir === "asc" ? " ↑" : " ↓") : ""}
-                  </button>
-                ))}
-              </span>
-            ),
-            className: "w-[40%] whitespace-normal",
+            key: "activeUsers",
+            header: "Users",
+            sortable: true,
+            className: "usage-num w-[8%]",
             render: (row) => {
               const licensed = row.licensedUsers || 0;
               const active = row.activeUsers;
-              const fill = active >= 0 && licensed > 0 ? Math.min(100, Math.round((active / licensed) * 100)) : 0;
-              const metric = (value: number, text: string) => (
-                <span className={cn("usage-metric", value <= 0 && "is-zero")}>{text}</span>
-              );
+              if (active < 0) return <span className="usage-metric is-zero">—</span>;
+              const fill = licensed > 0 ? Math.min(100, Math.round((active / licensed) * 100)) : 0;
               return (
-                <div className="usage-metrics">
-                  {active < 0 ? (
-                    <span className="usage-metric is-zero">—</span>
-                  ) : (
-                    <span
-                      className={cn("usage-users", active === 0 && "is-zero")}
-                      style={{ "--usage-fill": `${fill}%` } as CSSProperties}
-                    >
-                      <b>
-                        {active}/{licensed || "—"}
-                      </b>
-                    </span>
-                  )}
-                  {metric(row.leads, row.leads >= 0 ? formatCount(row.leads) : "—")}
-                  {metric(row.followups, row.followups >= 0 ? formatCount(row.followups) : "—")}
-                  {metric(row.bookings, row.bookings >= 0 ? formatCount(row.bookings) : "—")}
-                  {metric(row.calls, row.calls >= 0 ? formatCount(row.calls) : "—")}
-                </div>
+                <span
+                  className={cn("usage-users", active === 0 && "is-zero")}
+                  style={{ "--usage-fill": `${fill}%` } as CSSProperties}
+                >
+                  <b>
+                    {active}/{licensed || "—"}
+                  </b>
+                </span>
               );
             },
           },
           {
+            key: "leads",
+            header: "Leads",
+            sortable: true,
+            className: "usage-num w-[7%]",
+            render: (row) => countCell(row.leads),
+          },
+          {
+            key: "followups",
+            header: "Follow-ups",
+            sortable: true,
+            className: "usage-num w-[9%]",
+            render: (row) => countCell(row.followups),
+          },
+          {
+            key: "bookings",
+            header: "Bookings",
+            sortable: true,
+            className: "usage-num w-[8%]",
+            render: (row) => countCell(row.bookings),
+          },
+          {
+            key: "calls",
+            header: "Calls",
+            sortable: true,
+            className: "usage-num w-[8%]",
+            render: (row) => countCell(row.calls),
+          },
+          {
             key: "tag",
-            header: "Usage Status",
+            header: "Status",
             sortable: true,
             className: "w-[14%]",
             render: (row) => (
@@ -878,8 +887,8 @@ function CrmUsagePage() {
           },
           {
             key: "focus",
-            header: "Customer Success Insight",
-            className: "w-[20%]",
+            header: "Customer success",
+            className: "w-[22%]",
             render: (row) => (
               <div className={cn("usage-insight", usageVisual(row.tag))}>
                 <p>{row.focus}</p>

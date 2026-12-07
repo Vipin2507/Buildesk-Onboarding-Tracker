@@ -2407,9 +2407,9 @@ button.aa-row:focus-visible {
 }
 
 .usage-page {
-  max-width: 1440px;
-  margin-inline: auto;
-  padding: 21px 34px 34px;
+  max-width: none;
+  margin: 0;
+  padding: 2px 0 12px;
   overflow-x: visible;
 }
 
@@ -2418,22 +2418,22 @@ button.aa-row:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 13px;
-  margin-bottom: 21px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .usage-head-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 13px;
+  gap: 8px;
   min-width: 0;
 }
 
 .usage-head h1 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 34px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1;
@@ -2442,14 +2442,14 @@ button.aa-row:focus-visible {
 .usage-sync {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   max-width: 100%;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   background: var(--bg-surface);
-  padding: 6px 13px;
+  padding: 3px 10px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.2;
 }
 
@@ -2524,11 +2524,11 @@ button.aa-row:focus-visible {
   align-items: center;
   gap: 8px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--primary-600);
-  padding: 10px 21px;
+  padding: 6px 12px;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 220ms var(--ease-out);
@@ -2546,8 +2546,8 @@ button.aa-row:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 13px;
-  margin-bottom: 21px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .usage-windows {
@@ -2564,9 +2564,9 @@ button.aa-row:focus-visible {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  padding: 6px 13px;
+  padding: 4px 10px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2591,13 +2591,13 @@ button.aa-row:focus-visible {
 
 .usage-search input {
   width: 100%;
-  height: 38px;
+  height: 32px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-surface);
-  padding: 0 34px 0 13px;
+  padding: 0 30px 0 10px;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13px;
   outline: none;
   transition: border-color 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
@@ -2624,15 +2624,15 @@ button.aa-row:focus-visible {
 .usage-filter-btn,
 .usage-reset {
   display: inline-flex;
-  height: 38px;
+  height: 32px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg-surface);
-  padding: 0 13px;
+  padding: 0 10px;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background 220ms var(--ease-out), border-color 220ms var(--ease-out), color 220ms var(--ease-out);
@@ -2699,17 +2699,17 @@ button.aa-row:focus-visible {
 .usage-kpis {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 13px;
-  margin-bottom: 21px;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .usage-kpi {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--bg-surface);
-  padding: 13px 13px 10px;
+  padding: 7px 8px 6px;
   text-align: left;
   cursor: pointer;
   transition: transform 220ms var(--ease-out), border-color 220ms var(--ease-out), background 220ms var(--ease-out);
@@ -2721,7 +2721,7 @@ button.aa-row:focus-visible {
   top: 0;
   right: 0;
   left: 0;
-  height: 3px;
+  height: 2px;
   background: var(--primary-500);
 }
 
@@ -2730,7 +2730,7 @@ button.aa-row:focus-visible {
 .usage-kpi.tone-warn::before { background: var(--warning-500); }
 .usage-kpi.tone-muted::before { background: var(--text-muted); }
 
-.usage-kpi:hover { transform: translateY(-2px); }
+.usage-kpi:hover { transform: none; }
 .usage-kpi:focus-visible { outline: 2px solid var(--primary-500); outline-offset: 2px; }
 
 .usage-kpi.is-on {
@@ -2738,16 +2738,28 @@ button.aa-row:focus-visible {
   background: var(--primary-50);
 }
 
+.usage-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
 .usage-kpi-label {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: 11px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .usage-kpi-value {
-  margin-top: 4px;
+  margin-top: 1px;
   color: var(--text-primary);
-  font-size: 26px;
+  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -2756,10 +2768,10 @@ button.aa-row:focus-visible {
 
 .usage-kpi-badge {
   display: inline-flex;
-  margin-top: 6px;
+  flex: none;
   border-radius: 999px;
-  padding: 1px 8px;
-  font-size: 13px;
+  padding: 0 5px;
+  font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -2772,8 +2784,13 @@ button.aa-row:focus-visible {
 
 .usage-table > div > div.hidden {
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--bg-surface);
+}
+
+.usage-table thead th,
+.usage-table tbody td {
+  padding: 6px 8px;
 }
 
 .usage-table thead th {
@@ -2782,20 +2799,30 @@ button.aa-row:focus-visible {
   z-index: 1;
   background: var(--bg-subtle);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .usage-table thead th > span {
-  display: flex;
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
+}
+
+.usage-table thead th.usage-num,
+.usage-table tbody td.usage-num {
+  text-align: right;
+}
+
+.usage-table thead th.usage-num > span {
   width: 100%;
+  justify-content: flex-end;
 }
 
 .usage-table tbody td {
-  padding-top: 16px;
-  padding-bottom: 16px;
   color: var(--text-primary);
   transition: background 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
@@ -2813,24 +2840,33 @@ button.aa-row:focus-visible {
 .usage-account {
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .usage-meta {
   display: flex;
-  flex-wrap: wrap;
-  margin-top: 4px;
+  min-width: 0;
+  margin-top: 1px;
   color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.3;
 }
 
-.usage-meta span + span::before {
-  margin: 0 6px;
+.usage-meta > span:first-child { flex: none; }
+
+.usage-meta-rest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-meta-rest::before {
+  margin: 0 5px;
   color: var(--text-muted);
   content: "·";
 }
@@ -2842,12 +2878,12 @@ button.aa-row:focus-visible {
 .usage-coverage {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  gap: 6px;
+  margin-top: 3px;
 }
 
 .usage-coverage-track {
-  height: 5px;
+  height: 3px;
   flex: 1;
   overflow: hidden;
   border-radius: 999px;
@@ -2864,9 +2900,11 @@ button.aa-row:focus-visible {
 
 .usage-coverage-label {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+
+.usage-phone { display: none; }
 
 .usage-metric-heads,
 .usage-metrics {
@@ -2896,7 +2934,7 @@ button.aa-row:focus-visible {
 
 .usage-metric {
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -2907,13 +2945,13 @@ button.aa-row:focus-visible {
 .usage-users {
   position: relative;
   display: inline-flex;
-  min-width: 3.25rem;
+  min-width: 2.6rem;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--bg-subtle);
-  padding: 2px 6px;
+  padding: 0 4px;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -2932,10 +2970,10 @@ button.aa-row:focus-visible {
 .usage-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 13px;
+  padding: 2px 7px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2958,12 +2996,10 @@ button.aa-row:focus-visible {
 .usage-pill.is-muted i { background: var(--text-muted); }
 
 .usage-insight {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  position: relative;
+  display: block;
   border-left: 2px solid var(--border-subtle);
-  padding-left: 10px;
+  padding-left: 8px;
 }
 
 .usage-insight.is-ok { border-left-color: var(--success-500); }
@@ -2973,24 +3009,31 @@ button.aa-row:focus-visible {
 .usage-insight p {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.35;
 }
 
 .usage-logs {
-  flex: none;
+  position: absolute;
+  top: 0;
+  right: 0;
   border: 0;
-  background: transparent;
-  padding: 0;
+  background: var(--bg-surface);
+  padding-left: 6px;
   color: var(--primary-600);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
   opacity: 0;
   cursor: pointer;
 }
 
 .usage-table tbody tr:hover .usage-logs,
 .usage-logs:focus-visible { opacity: 1; }
+
+.usage-table tbody tr:hover .usage-logs {
+  background: color-mix(in srgb, var(--primary-500) 6%, var(--bg-surface));
+}
 
 .dark .usage-kpi.is-on,
 [data-theme="dark"] .usage-kpi.is-on {
@@ -3003,20 +3046,21 @@ button.aa-row:focus-visible {
   color: var(--primary-300);
 }
 
-@media (min-width: 1024px) {
-  .usage-head h1 { font-size: 42px; }
-}
-
 @media (max-width: 1100px) {
   .usage-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .usage-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 720px) {
-  .usage-page { padding: 21px 16px 34px; }
+@media (max-width: 767px) {
   .usage-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .usage-filters { grid-template-columns: 1fr; }
-  .usage-head h1 { font-size: 34px; }
+  .usage-phone {
+    display: block;
+    margin-top: 4px;
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+  .usage-phone p { margin: 2px 0 0; line-height: 1.35; }
 }
 
 @media (prefers-reduced-motion: reduce) {
