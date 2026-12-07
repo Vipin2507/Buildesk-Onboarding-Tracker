@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Loader2, RefreshCw, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { Info, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -10,14 +11,12 @@ import {
   DesignTicketFilterField,
   DesignTicketSelect,
 } from "@/components/design-ticket/design-ticket-fields";
-import { DesignTicketFilterBar } from "@/components/design-ticket/design-ticket-shared";
-import { PageHeader, PageWrap } from "@/components/page-header";
-import { Pill } from "@/components/status-pill";
+import { PageWrap } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { getCrmUsageBoard, refreshCrmUsageAccount } from "@/lib/api";
 import { crmAccountStatusLabel } from "@/lib/crm-account-status";
-import { eachIsoDay, usageFocus, usageTag, usageTagTone } from "@/lib/crm-usage";
+import { eachIsoDay, usageFocus, usageTag } from "@/lib/crm-usage";
 import { cn } from "@/lib/utils";
 import type { CrmUsageBoard, CrmUsageBoardRow } from "@/types/crm-usage";
 
@@ -134,13 +133,64 @@ function rangeFor(days: number) {
   return { from: isoDate(start), to: isoDate(end) };
 }
 
-function UsageStat({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="min-w-0 rounded-md bg-muted/50 px-1.5 py-1">
-      <div className="truncate text-[10px] text-muted-foreground">{label}</div>
-      <div className="truncate text-xs font-semibold tabular-nums">{value}</div>
-    </div>
-  );
+const SYNC_NOTE =
+  "Onboarding, Live, and Active accounts. Saved daily reports open immediately. Every night at 12:10am IST, yesterday is fetched again and replaces the stored day. Lead receipt alone is not CRM use.";
+
+const KPI_TONE: Record<CardId, string> = {
+  all: "tone-brand",
+  using: "tone-ok",
+  quiet: "tone-risk",
+  leads: "tone-warn",
+  missing: "tone-warn",
+  error: "tone-risk",
+  disconnected: "tone-muted",
+};
+
+const METRIC_SORTS = [
+  ["activeUsers", "Users"],
+  ["leads", "Leads"],
+  ["followups", "Follow-ups"],
+  ["bookings", "Bookings"],
+  ["calls", "Calls"],
+] as const;
+
+function parseSyncCounts(message: string) {
+  const updated = message.match(/(\d+)\s+updated/i)?.[1];
+  const failed = message.match(/(\d+)\s+failed/i)?.[1];
+  return {
+    updated: updated ? Number(updated) : null,
+    failed: failed ? Number(failed) : null,
+  };
+}
+
+function shareOf(value: number, total: number) {
+  if (total <= 0) return "0%";
+  const pct = Math.round((value / total) * 1000) / 10;
+  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
+}
+
+function formatCount(value: number) {
+  return value.toLocaleString("en-IN");
+}
+
+function usageVisual(tag: string) {
+  if (tag === "Calls + CRM" || tag === "Using CRM") return "is-ok";
+  if (tag === "Leads only" || tag === "Calls only") return "is-warn";
+  if (tag === "No CRM activity" || tag === "API error") return "is-risk";
+  return "is-muted";
+}
+
+function stageClass(status: string) {
+  if (status === "live" || status === "active") return "is-live";
+  if (status === "onboarding") return "is-onboarding";
+  if (status === "suspended" || status === "suspend_and_close" || status === "inactive" || status === "closed") {
+    return "is-risk";
+  }
+  return "";
+}
+
+function optionLabel(options: { value: string; label: string }[], value: string) {
+  return options.find((item) => item.value === value)?.label ?? value;
 }
 
 function needsFill(row: CrmUsageBoardRow) {
@@ -158,6 +208,7 @@ function CrmUsageLayout() {
 function CrmUsagePage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
+  const reduceMotion = useReducedMotion();
 
   const [filters, setFilters] = useSessionFilterState<CrmUsageFilters>(
     "crm.usage.list",
@@ -183,6 +234,8 @@ function CrmUsagePage() {
   const [loading, setLoading] = useState(true);
   const [filling, setFilling] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [tableSort, setTableSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
 
   // Sync incoming route search params or roll over relative window if needed
   useEffect(() => {
@@ -383,76 +436,216 @@ function CrmUsagePage() {
     { id: "disconnected", label: "Not connected", value: counts.disconnected },
   ];
 
-  return (
-    <PageWrap>
-      <PageHeader
-        title="Usage"
-        actions={
-          <Button size="sm" onClick={() => void fillMissing()} disabled={filling || loading}>
-            {filling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            {filling ? `${progress.done}/${progress.total}` : "Fill missing days"}
-          </Button>
-        }
-      />
-      <p className="mb-3 max-w-3xl text-sm text-muted-foreground">
-        Onboarding, Live, and Active accounts. Saved daily reports open immediately. Every night at
-        12:10am IST, yesterday is fetched again and replaces the stored day. Lead receipt alone is not CRM use.
-        {board?.sync?.message ? ` ${board.sync.message}` : ""}
-      </p>
+  const sync = board?.sync ?? null;
+  const syncCounts = parseSyncCounts(sync?.message ?? "");
+  const syncDot = sync?.status === "error" ? "is-bad" : sync?.status === "running" ? "is-run" : sync?.status === "done" ? "" : "is-idle";
 
-      <div className="mb-3 flex flex-wrap items-center gap-1.5">
-        {WINDOWS.map((item) => (
-          <Button
-            key={item.id}
-            type="button"
-            size="sm"
-            variant={windowId === item.id ? "default" : "outline"}
-            onClick={() => {
-              const next = rangeFor(Number(item.id));
-              setFilters({
-                windowId: item.id,
-                from: next.from,
-                to: next.to,
-                card: "all",
-              });
-            }}
-          >
-            {item.label}
-          </Button>
-        ))}
-        <div className="relative flex-1 min-w-[12rem]">
+  const sortedRows = useMemo(() => {
+    if (!tableSort) return tableRows;
+    const sign = tableSort.dir === "asc" ? 1 : -1;
+    return [...tableRows].sort((a, b) => {
+      const av = (a as Record<string, unknown>)[tableSort.key];
+      const bv = (b as Record<string, unknown>)[tableSort.key];
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * sign;
+      return (
+        String(av ?? "").localeCompare(String(bv ?? ""), undefined, {
+          numeric: true,
+          sensitivity: "base",
+        }) * sign
+      );
+    });
+  }, [tableRows, tableSort]);
+
+  const filterChips: { id: string; label: string; patch: Partial<CrmUsageFilters> }[] = [];
+  if (query.trim()) filterChips.push({ id: "query", label: `Search: ${query.trim()}`, patch: { query: "" } });
+  if (windowId === "custom") {
+    const fresh = rangeFor(7);
+    filterChips.push({
+      id: "dates",
+      label: `${from} – ${to}`,
+      patch: { windowId: "7", from: fresh.from, to: fresh.to, card: "all" },
+    });
+  }
+  if (statusFilter !== "all") {
+    filterChips.push({
+      id: "status",
+      label: optionLabel(statusOptions, statusFilter),
+      patch: { statusFilter: "all" },
+    });
+  }
+  if (managerFilter !== "all") {
+    filterChips.push({
+      id: "sales",
+      label: optionLabel(managerOptions, managerFilter),
+      patch: { managerFilter: "all" },
+    });
+  }
+  if (support1Filter !== "all") {
+    filterChips.push({
+      id: "support1",
+      label: optionLabel(support1Options, support1Filter),
+      patch: { support1Filter: "all" },
+    });
+  }
+  if (support2Filter !== "all") {
+    filterChips.push({
+      id: "support2",
+      label: optionLabel(support2Options, support2Filter),
+      patch: { support2Filter: "all" },
+    });
+  }
+  if (userGroupFilter !== "all") {
+    filterChips.push({
+      id: "users",
+      label: optionLabel(USER_GROUP_OPTIONS, userGroupFilter),
+      patch: { userGroupFilter: "all" },
+    });
+  }
+  if (cityFilter !== "all") {
+    filterChips.push({
+      id: "city",
+      label: optionLabel(cityOptions, cityFilter),
+      patch: { cityFilter: "all" },
+    });
+  }
+  if (connectionFilter !== "all") {
+    filterChips.push({
+      id: "connection",
+      label: optionLabel(CONNECTION_OPTIONS, connectionFilter),
+      patch: { connectionFilter: "all" },
+    });
+  }
+
+  const drawerFilters =
+    Number(statusFilter !== "all") +
+    Number(managerFilter !== "all") +
+    Number(support1Filter !== "all") +
+    Number(support2Filter !== "all") +
+    Number(userGroupFilter !== "all") +
+    Number(cityFilter !== "all") +
+    Number(connectionFilter !== "all") +
+    Number(windowId === "custom");
+
+  function openAccount(accountId: string) {
+    void navigate({
+      to: "/crm/usage/$accountId",
+      params: { accountId },
+      search: { from, to },
+    });
+  }
+
+  function toggleMetricSort(key: string) {
+    setTableSort((current) =>
+      current?.key === key ? { key, dir: current.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" },
+    );
+  }
+
+  return (
+    <PageWrap className="usage-page">
+      <header className="usage-head">
+        <div className="usage-head-title">
+          <h1>Usage</h1>
+          <div className="usage-sync">
+            <span className={cn("usage-live", syncDot)} />
+            <b>{sync?.lastDay ? `Synced ${sync.lastDay}` : sync?.status === "running" ? "Syncing" : "Nightly sync"}</b>
+            {syncCounts.updated != null ? <span className="tabular-nums">{syncCounts.updated} updated</span> : null}
+            {syncCounts.failed != null && syncCounts.failed > 0 ? (
+              <span className="usage-fail">{syncCounts.failed} failed</span>
+            ) : null}
+            <span className="usage-tip">
+              <button type="button" aria-label="How nightly usage sync works">
+                <Info className="h-3 w-3" />
+              </button>
+              <span role="tooltip" className="usage-tip-panel">
+                {SYNC_NOTE}
+                {sync?.message ? ` ${sync.message}` : ""}
+              </span>
+            </span>
+          </div>
+        </div>
+        <button type="button" className="usage-fill" onClick={() => void fillMissing()} disabled={filling || loading}>
+          <RefreshCw className={cn("h-4 w-4", filling && "usage-spin")} />
+          {filling ? `${progress.done}/${progress.total}` : "Fill missing days"}
+        </button>
+      </header>
+
+      <div className="usage-toolbar">
+        <div className="usage-windows" role="tablist" aria-label="Usage window">
+          {WINDOWS.map((item) => {
+            const on = windowId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                className={cn("usage-window", on && "is-on")}
+                onClick={() => {
+                  const next = rangeFor(Number(item.id));
+                  setFilters({
+                    windowId: item.id,
+                    from: next.from,
+                    to: next.to,
+                    card: "all",
+                  });
+                }}
+              >
+                {on ? (
+                  <motion.span
+                    layoutId="usage-window-pill"
+                    className="usage-window-slide"
+                    transition={reduceMotion ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                ) : null}
+                <span className="usage-window-label">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="usage-search">
           <input
             value={query}
             onChange={(event) => setFilters({ query: event.target.value })}
-            placeholder="Search account, city, sales, or support"
-            className="h-8 w-full rounded-md border bg-background pl-2.5 pr-7 text-xs outline-none focus:ring-2 focus:ring-ring/40"
+            placeholder="Search account, city, sales, or support..."
+            aria-label="Search accounts"
           />
           {query ? (
-            <button
-              type="button"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              onClick={() => setFilters({ query: "" })}
-              title="Clear search"
-            >
+            <button type="button" onClick={() => setFilters({ query: "" })} title="Clear search">
               <X className="h-3.5 w-3.5" />
             </button>
           ) : null}
         </div>
+        <button
+          type="button"
+          className="usage-filter-btn"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          Filters
+          {drawerFilters > 0 ? <span className="usage-count">{drawerFilters}</span> : null}
+        </button>
         {hasActiveFilters ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={clearFilters}
-            className="h-8 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
-          >
+          <button type="button" className="usage-reset" onClick={clearFilters}>
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset filters
-          </Button>
+            Reset
+          </button>
+        ) : null}
+        {filterChips.length > 0 ? (
+          <div className="usage-chips">
+            {filterChips.map((chip) => (
+              <button key={chip.id} type="button" className="usage-chip-btn" onClick={() => setFilters(chip.patch)}>
+                {chip.label}
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+          </div>
         ) : null}
       </div>
 
-      <DesignTicketFilterBar className="mb-3">
+      <div className={cn("usage-drawer", filtersOpen && "is-open")} {...(!filtersOpen ? { inert: true } : {})}>
+        <div className="usage-drawer-inner">
+          <div className="usage-filters">
         <DesignTicketDateField
           compact
           label="From"
@@ -531,28 +724,30 @@ function CrmUsagePage() {
             options={CONNECTION_OPTIONS}
           />
         </DesignTicketFilterField>
-      </DesignTicketFilterBar>
+          </div>
+        </div>
+      </div>
 
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="usage-kpis">
         {cards.map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setFilters({ card: item.id })}
-            className={cn(
-              "rounded-lg border px-3 py-2 text-left transition-colors",
-              card === item.id ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40",
-            )}
+            className={cn("usage-kpi", KPI_TONE[item.id], card === item.id && "is-on")}
           >
-            <div className="text-[11px] text-muted-foreground">{item.label}</div>
-            <div className="text-lg font-semibold tabular-nums">{loading ? "—" : item.value}</div>
+            <div className="usage-kpi-label">{item.label}</div>
+            <div className="usage-kpi-value">{loading ? "—" : item.value}</div>
+            <span className="usage-kpi-badge">{loading ? "—" : shareOf(item.value, counts.all)}</span>
           </button>
         ))}
       </div>
 
+      <div className="usage-table">
       <DataTable
-        data={tableRows}
-        density="compact"
+        key={tableSort ? `${tableSort.key}:${tableSort.dir}` : "board"}
+        data={sortedRows}
+        density="default"
         layout="fixed"
         hideSearch
         searchQuery={query}
@@ -566,13 +761,10 @@ function CrmUsagePage() {
           "focus",
         ]}
         getRowId={(row) => row.id}
-        onRowClick={(row) =>
-          void navigate({
-            to: "/crm/usage/$accountId",
-            params: { accountId: row.id },
-            search: { from, to },
-          })
-        }
+        sortKey={tableSort?.key ?? null}
+        sortDir={tableSort?.dir ?? "asc"}
+        onSortChange={(key, dir) => setTableSort({ key, dir })}
+        onRowClick={(row) => openAccount(row.id)}
         emptyState={
           <div className="flex flex-col items-center justify-center px-3 py-8 text-center text-sm text-muted-foreground">
             <p>{loading ? "Loading saved usage…" : "No accounts match these filters."}</p>
@@ -595,25 +787,26 @@ function CrmUsagePage() {
             key: "name",
             header: "Account",
             sortable: true,
-            className: "w-[28%]",
+            className: "w-[26%]",
             render: (row) => {
-              const coverage = row.expectedDays > 0 ? Math.round((row.savedDays / row.expectedDays) * 100) : 0;
+              const coverage = row.expectedDays > 0 ? Math.min(100, Math.round((row.savedDays / row.expectedDays) * 100)) : 0;
+              const complete = row.expectedDays > 0 && row.savedDays >= row.expectedDays && row.failedDays === 0;
               return (
                 <div className="min-w-0">
-                  <div className="truncate font-medium">{row.name}</div>
-                  <div className="truncate text-[11px] text-muted-foreground">
-                    {crmAccountStatusLabel(row.status)}
-                    {row.city ? ` · ${row.city}` : ""}
-                    {row.salesManagerName ? ` · ${row.salesManagerName}` : ""}
-                    {row.supportManager1 ? ` · S1 ${row.supportManager1}` : ""}
-                    {row.supportManager2 ? ` · S2 ${row.supportManager2}` : ""}
-                    {` · ${row.licensedUsers || 0} users`}
+                  <div className="usage-account" title={row.name}>{row.name}</div>
+                  <div className="usage-meta">
+                    <span className={stageClass(row.status)}>{crmAccountStatusLabel(row.status)}</span>
+                    {row.city ? <span>{row.city}</span> : null}
+                    {row.salesManagerName ? <span>{row.salesManagerName}</span> : null}
+                    {row.supportManager1 ? <span>S1 {row.supportManager1}</span> : null}
+                    {row.supportManager2 ? <span>S2 {row.supportManager2}</span> : null}
+                    <span>{row.licensedUsers || 0} users</span>
                   </div>
-                  <div className="mt-1 flex items-center gap-2">
-                    <div className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${coverage}%` }} />
+                  <div className={cn("usage-coverage", !complete && "is-gap")}>
+                    <div className="usage-coverage-track">
+                      <div className="usage-coverage-fill" style={{ width: `${coverage}%` }} />
                     </div>
-                    <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                    <span className="usage-coverage-label">
                       {row.savedDays}/{row.expectedDays}
                     </span>
                   </div>
@@ -622,35 +815,90 @@ function CrmUsagePage() {
             },
           },
           {
-            key: "leads",
-            header: "Activity",
-            sortable: true,
-            className: "w-[42%]",
-            render: (row) => (
-              <div className="grid grid-cols-5 gap-1">
-                <UsageStat label="Users" value={row.activeUsers >= 0 ? `${row.activeUsers}/${row.licensedUsers || "—"}` : "—"} />
-                <UsageStat label="Leads" value={row.leads >= 0 ? row.leads : "—"} />
-                <UsageStat label="Follow-ups" value={row.followups >= 0 ? row.followups : "—"} />
-                <UsageStat label="Bookings" value={row.bookings >= 0 ? row.bookings : "—"} />
-                <UsageStat label="Calls" value={row.calls >= 0 ? row.calls : "—"} />
-              </div>
+            key: "activity",
+            header: (
+              <span className="usage-metric-heads">
+                {METRIC_SORTS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={cn("usage-metric-head", tableSort?.key === key && "is-on")}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggleMetricSort(key);
+                    }}
+                  >
+                    {label}
+                    {tableSort?.key === key ? (tableSort.dir === "asc" ? " ↑" : " ↓") : ""}
+                  </button>
+                ))}
+              </span>
             ),
+            className: "w-[40%] whitespace-normal",
+            render: (row) => {
+              const licensed = row.licensedUsers || 0;
+              const active = row.activeUsers;
+              const fill = active >= 0 && licensed > 0 ? Math.min(100, Math.round((active / licensed) * 100)) : 0;
+              const metric = (value: number, text: string) => (
+                <span className={cn("usage-metric", value <= 0 && "is-zero")}>{text}</span>
+              );
+              return (
+                <div className="usage-metrics">
+                  {active < 0 ? (
+                    <span className="usage-metric is-zero">—</span>
+                  ) : (
+                    <span
+                      className={cn("usage-users", active === 0 && "is-zero")}
+                      style={{ "--usage-fill": `${fill}%` } as CSSProperties}
+                    >
+                      <b>
+                        {active}/{licensed || "—"}
+                      </b>
+                    </span>
+                  )}
+                  {metric(row.leads, row.leads >= 0 ? formatCount(row.leads) : "—")}
+                  {metric(row.followups, row.followups >= 0 ? formatCount(row.followups) : "—")}
+                  {metric(row.bookings, row.bookings >= 0 ? formatCount(row.bookings) : "—")}
+                  {metric(row.calls, row.calls >= 0 ? formatCount(row.calls) : "—")}
+                </div>
+              );
+            },
           },
           {
             key: "tag",
-            header: "Usage",
+            header: "Usage Status",
             sortable: true,
-            className: "w-[12%]",
-            render: (row) => <Pill tone={usageTagTone(row.tag)}>{row.tag}</Pill>,
+            className: "w-[14%]",
+            render: (row) => (
+              <span className={cn("usage-pill", usageVisual(row.tag))}>
+                <i />
+                {row.tag}
+              </span>
+            ),
           },
           {
             key: "focus",
-            header: "Customer success",
-            className: "w-[18%]",
-            render: (row) => <span className="block text-[11px] leading-snug text-muted-foreground">{row.focus}</span>,
+            header: "Customer Success Insight",
+            className: "w-[20%]",
+            render: (row) => (
+              <div className={cn("usage-insight", usageVisual(row.tag))}>
+                <p>{row.focus}</p>
+                <button
+                  type="button"
+                  className="usage-logs"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openAccount(row.id);
+                  }}
+                >
+                  View logs
+                </button>
+              </div>
+            ),
           },
         ]}
       />
+      </div>
     </PageWrap>
   );
 }

@@ -1,3 +1,12 @@
+export type RenewalPerformanceBookView = {
+  id: string;
+  name: string;
+  salesManager: string;
+  support: string[];
+  yearsKnown: boolean;
+  years: { fyStartYear: number; dealValue: number }[];
+};
+
 export type RenewalPerformanceAccountView = {
   id: string;
   name: string;
@@ -90,10 +99,8 @@ export type PaymentsSummaryView = {
       rate: number;
     }[];
     renewalPerformance?: {
-      currentFyLabel: string;
-      lastFyLabel: string;
-      sales: RenewalPerformanceSideView;
-      support: RenewalPerformanceSideView;
+      currentFy: number;
+      books: RenewalPerformanceBookView[];
     };
     largestPending: {
       id: string;

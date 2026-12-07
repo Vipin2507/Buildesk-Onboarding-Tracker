@@ -62,10 +62,8 @@ export function PaymentsAnalysisBoard({
 
       {analysis.renewalPerformance ? (
         <PaymentsRenewalPerformance
-          currentFyLabel={analysis.renewalPerformance.currentFyLabel}
-          lastFyLabel={analysis.renewalPerformance.lastFyLabel}
-          sales={analysis.renewalPerformance.sales}
-          support={analysis.renewalPerformance.support}
+          currentFy={analysis.renewalPerformance.currentFy}
+          books={analysis.renewalPerformance.books}
         />
       ) : null}
 

@@ -78,7 +78,7 @@ export function DataTable<T>({
   data: T[];
   columns: {
     key: string;
-    header: string;
+    header: ReactNode;
     render: (row: T) => ReactNode;
     sortable?: boolean;
     /** Row field used when the column key is only a display id. */
@@ -215,7 +215,9 @@ export function DataTable<T>({
   const primary = columns[0];
   const secondary = columns[1];
   const tertiary = columns.find(
-    (c) => /status|progress/i.test(c.key) || /status|progress/i.test(c.header),
+    (c) =>
+      /status|progress/i.test(c.key) ||
+      (typeof c.header === "string" && /status|progress/i.test(c.header)),
   );
   const mobileExtras = columns
     .slice(2, 5)
@@ -399,6 +401,7 @@ export function DataTable<T>({
                         activeKey === columnSortKey && activeDir === "asc" ? "desc" : "asc";
                       if (onSortChange) {
                         onSortChange(columnSortKey, nextDir);
+                        setPage(0);
                         return;
                       }
                       if (sortKey === columnSortKey) setSortDir(nextDir);
