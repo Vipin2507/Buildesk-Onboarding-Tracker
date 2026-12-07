@@ -6,11 +6,12 @@ import {
   roundMoney,
   serializeInstallments,
 } from "@/lib/crm-account-commercial";
-import { crmAccountHasRenewalCycle } from "@/lib/crm-account-renewal";
+import { crmAccountHasRenewalCycle, isCrmAccountInRenewalWindow } from "@/lib/crm-account-renewal";
 import type { CrmPaymentSortField } from "@/lib/crm-payments-search";
 import {
   financialYearLabel,
   financialYearStartFromYmd,
+  financialYearStartYear,
   summarizeAccountRenewals,
 } from "@/lib/crm-renewal-years";
 import {
@@ -669,6 +670,9 @@ function applyPaymentsStatusFilter(
   if (status === "renewal") {
     return active.filter((row) => isRenewalPaymentAccount(row));
   }
+  if (status === "upcoming_renewal") {
+    return active.filter((row) => isCrmAccountInRenewalWindow({ endDate: row.renewalDate }, today));
+  }
   if (status === "fully_paid") {
     return active.filter((row) => row.paymentStatus === "fully_paid");
   }
@@ -846,9 +850,11 @@ export function queryPaymentListItems(
   items = applyPaymentsListFilters(items, filters, today);
 
   const sortBy =
-    filters.sortBy && !(filters.status === "renewal" && filters.sortBy === "nextDueDate")
+    filters.sortBy &&
+    !((filters.status === "renewal" || filters.status === "upcoming_renewal") &&
+      filters.sortBy === "nextDueDate")
       ? filters.sortBy
-      : filters.status === "renewal"
+      : filters.status === "renewal" || filters.status === "upcoming_renewal"
         ? "renewalDate"
         : (filters.sortBy ?? "nextDueDate");
   const dir = filters.sortDir === "desc" ? -1 : 1;
@@ -980,6 +986,7 @@ export type PaymentsAnalysis = {
   renewalsByMonth: { month: string; label: string; count: number; dealValue: number }[];
   collectionBands: { key: string; label: string; count: number; pending: number }[];
   bySupport: { name: string; accounts: number; received: number; pending: number; rate: number }[];
+  renewalPerformance: RenewalPerformance;
   largestPending: {
     id: string;
     name: string;
@@ -990,6 +997,227 @@ export type PaymentsAnalysis = {
   }[];
   largestOverdue: { id: string; name: string; overdue: number; days: number | null }[];
 };
+
+export type RenewalPerformanceAccount = {
+  id: string;
+  name: string;
+  lastYearValue: number;
+  thisYearValue: number;
+};
+
+export type RenewalPerformancePerson = {
+  name: string;
+  assigned: number;
+  renewed: number;
+  lost: number;
+  /** Null when the person has no account with a deal value last financial year. */
+  rate: number | null;
+  lastYearSales: number;
+  renewedSales: number;
+  lostSales: number;
+  renewedAccounts: RenewalPerformanceAccount[];
+  lostAccounts: RenewalPerformanceAccount[];
+};
+
+export type RenewalPerformanceSide = {
+  people: RenewalPerformancePerson[];
+  assigned: number;
+  renewed: number;
+  lost: number;
+  rate: number | null;
+  lastYearSales: number;
+  renewedSales: number;
+  lostSales: number;
+};
+
+export type RenewalPerformance = {
+  currentFyLabel: string;
+  lastFyLabel: string;
+  sales: RenewalPerformanceSide;
+  support: RenewalPerformanceSide;
+};
+
+function renewalRate(renewed: number, lost: number): number | null {
+  const eligible = renewed + lost;
+  if (eligible <= 0) return null;
+  return Math.round((renewed / eligible) * 1000) / 10;
+}
+
+function emptyRenewalPerson(name: string): RenewalPerformancePerson {
+  return {
+    name,
+    assigned: 0,
+    renewed: 0,
+    lost: 0,
+    rate: null,
+    lastYearSales: 0,
+    renewedSales: 0,
+    lostSales: 0,
+    renewedAccounts: [],
+    lostAccounts: [],
+  };
+}
+
+function finishRenewalPeople(people: Map<string, RenewalPerformancePerson>): RenewalPerformancePerson[] {
+  return [...people.values()]
+    .map((person) => ({
+      ...person,
+      lastYearSales: roundMoney(person.lastYearSales),
+      renewedSales: roundMoney(person.renewedSales),
+      lostSales: roundMoney(person.lostSales),
+      rate: renewalRate(person.renewed, person.lost),
+      renewedAccounts: person.renewedAccounts.sort((a, b) => b.lastYearValue - a.lastYearValue),
+      lostAccounts: person.lostAccounts.sort((a, b) => b.lastYearValue - a.lastYearValue),
+    }))
+    .sort((a, b) => {
+      const aEligible = a.renewed + a.lost;
+      const bEligible = b.renewed + b.lost;
+      if (aEligible === 0 && bEligible === 0) return b.assigned - a.assigned || a.name.localeCompare(b.name);
+      if (aEligible === 0) return 1;
+      if (bEligible === 0) return -1;
+      const rateDelta = (b.rate ?? 0) - (a.rate ?? 0);
+      if (rateDelta !== 0) return rateDelta;
+      return b.lastYearSales - a.lastYearSales || a.name.localeCompare(b.name);
+    });
+}
+
+function renewalSide(
+  people: RenewalPerformancePerson[],
+  accounts: {
+    assigned: boolean;
+    renewed: boolean;
+    lost: boolean;
+    lastYearValue: number;
+    thisYearValue: number;
+  }[],
+): RenewalPerformanceSide {
+  let renewed = 0;
+  let lost = 0;
+  let lastYearSales = 0;
+  let renewedSales = 0;
+  let lostSales = 0;
+  for (const account of accounts) {
+    if (account.renewed) {
+      renewed += 1;
+      lastYearSales += account.lastYearValue;
+      renewedSales += account.thisYearValue;
+    } else if (account.lost) {
+      lost += 1;
+      lastYearSales += account.lastYearValue;
+      lostSales += account.lastYearValue;
+    }
+  }
+  return {
+    people,
+    assigned: accounts.length,
+    renewed,
+    lost,
+    rate: renewalRate(renewed, lost),
+    lastYearSales: roundMoney(lastYearSales),
+    renewedSales: roundMoney(renewedSales),
+    lostSales: roundMoney(lostSales),
+  };
+}
+
+function buildRenewalPerformance(
+  db: ReturnType<typeof getDb>,
+  rows: PaymentListItem[],
+): RenewalPerformance {
+  const currentFy = financialYearStartYear(new Date());
+  const lastFy = currentFy - 1;
+  const yearsByAccount = renewalYearsByAccount(db);
+  const accounts = db
+    .select({
+      id: t.crmAccounts.id,
+      dealSize: t.crmAccounts.dealSize,
+      paymentCycleBaseline: t.crmAccounts.paymentCycleBaseline,
+      startDate: t.crmAccounts.startDate,
+    })
+    .from(t.crmAccounts)
+    .all();
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+
+  const salesPeople = new Map<string, RenewalPerformancePerson>();
+  const supportPeople = new Map<string, RenewalPerformancePerson>();
+  const cohort: {
+    assigned: boolean;
+    renewed: boolean;
+    lost: boolean;
+    lastYearValue: number;
+    thisYearValue: number;
+  }[] = [];
+
+  function person(map: Map<string, RenewalPerformancePerson>, name: string) {
+    const existing = map.get(name);
+    if (existing) return existing;
+    const created = emptyRenewalPerson(name);
+    map.set(name, created);
+    return created;
+  }
+
+  function credit(target: RenewalPerformancePerson, outcome: (typeof cohort)[number], account: RenewalPerformanceAccount) {
+    target.assigned += 1;
+    if (!outcome.renewed && !outcome.lost) return;
+    target.lastYearSales += outcome.lastYearValue;
+    if (outcome.renewed) {
+      target.renewed += 1;
+      target.renewedSales += outcome.thisYearValue;
+      target.renewedAccounts.push(account);
+    } else {
+      target.lost += 1;
+      target.lostSales += outcome.lastYearValue;
+      target.lostAccounts.push(account);
+    }
+  }
+
+  for (const row of rows) {
+    const stored = accountById.get(row.id);
+    const summary = summarizeAccountRenewals({
+      years: yearsByAccount.get(row.id) ?? [],
+      currentDeal: stored?.dealSize ?? row.totalDealValue,
+      hasRenewalCycle: crmAccountHasRenewalCycle(stored?.paymentCycleBaseline),
+      cycleStartDate: stored?.startDate,
+    });
+    const lastYear = summary.years.find((year) => year.fyStartYear === lastFy);
+    const thisYear = summary.years.find((year) => year.fyStartYear === currentFy);
+    const lastYearValue = lastYear && lastYear.dealValue > 0.01 ? lastYear.dealValue : 0;
+    const thisYearValue = thisYear && thisYear.dealValue > 0.01 ? thisYear.dealValue : 0;
+    const eligible = summary.yearsKnown && lastYearValue > 0;
+    const renewed = eligible && thisYearValue > 0;
+    const lost = eligible && !renewed;
+    const outcome = {
+      assigned: true,
+      renewed,
+      lost,
+      lastYearValue,
+      thisYearValue: renewed ? thisYearValue : 0,
+    };
+    cohort.push(outcome);
+    const account: RenewalPerformanceAccount = {
+      id: row.id,
+      name: row.accountName,
+      lastYearValue,
+      thisYearValue: outcome.thisYearValue,
+    };
+    credit(person(salesPeople, row.salesManager?.trim() || "Unassigned"), outcome, account);
+    const supportNames = [
+      ...new Set(
+        [row.supportManager1, row.supportManager2].map((name) => name?.trim()).filter((name): name is string => Boolean(name)),
+      ),
+    ];
+    const supportBook = supportNames.length > 0 ? supportNames : ["Unassigned"];
+    for (const name of supportBook) {
+      credit(person(supportPeople, name), outcome, account);
+    }
+  }
+
+  return {
+    currentFyLabel: financialYearLabel(currentFy),
+    lastFyLabel: financialYearLabel(lastFy),
+    sales: renewalSide(finishRenewalPeople(salesPeople), cohort),
+    support: renewalSide(finishRenewalPeople(supportPeople), cohort),
+  };
+}
 
 function monthKey(ymd: string) {
   return ymd.slice(0, 7);
@@ -1166,6 +1394,7 @@ function buildPaymentsAnalysis(
     renewalsByMonth,
     collectionBands,
     bySupport,
+    renewalPerformance: buildRenewalPerformance(db, rows),
     largestPending: [...rows]
       .sort((a, b) => b.pendingAmount - a.pendingAmount)
       .slice(0, 6)
@@ -1271,6 +1500,7 @@ export function summarizePaymentList(
     due_this_month: countByStatusTab(countScope, "due_this_month", today),
     due_in_45_days: countByStatusTab(countScope, "due_in_45_days", today),
     due_in_90_days: countByStatusTab(countScope, "due_in_90_days", today),
+    upcoming_renewal: countByStatusTab(countScope, "upcoming_renewal", today),
     upcoming: countByStatusTab(countScope, "upcoming", today),
     fully_paid: countByStatusTab(countScope, "fully_paid", today),
     not_started: countByStatusTab(countScope, "not_started", today),

@@ -94,6 +94,7 @@ export type PaymentListFilterStatus =
   | "due_this_month"
   | "due_in_45_days"
   | "due_in_90_days"
+  | "upcoming_renewal"
   | "lost"
   | "suspended"
   | "suspend_and_close"
@@ -256,6 +257,8 @@ export function matchesPaymentDueFilter(
     if (row.paymentStatus === "fully_paid" || row.paymentStatus === "renewal") return false;
     return due > addDaysYmd(today, 90);
   }
+
+  if (filter === "upcoming_renewal") return false;
 
   return row.paymentStatus === filter;
 }

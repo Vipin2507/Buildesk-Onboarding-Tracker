@@ -1,3 +1,34 @@
+export type RenewalPerformanceAccountView = {
+  id: string;
+  name: string;
+  lastYearValue: number;
+  thisYearValue: number;
+};
+
+export type RenewalPerformancePersonView = {
+  name: string;
+  assigned: number;
+  renewed: number;
+  lost: number;
+  rate: number | null;
+  lastYearSales: number;
+  renewedSales: number;
+  lostSales: number;
+  renewedAccounts: RenewalPerformanceAccountView[];
+  lostAccounts: RenewalPerformanceAccountView[];
+};
+
+export type RenewalPerformanceSideView = {
+  people: RenewalPerformancePersonView[];
+  assigned: number;
+  renewed: number;
+  lost: number;
+  rate: number | null;
+  lastYearSales: number;
+  renewedSales: number;
+  lostSales: number;
+};
+
 export function formatPaymentsInr(value: number) {
   return `₹${value.toLocaleString("en-IN")}`;
 }
@@ -58,6 +89,12 @@ export type PaymentsSummaryView = {
       pending: number;
       rate: number;
     }[];
+    renewalPerformance?: {
+      currentFyLabel: string;
+      lastFyLabel: string;
+      sales: RenewalPerformanceSideView;
+      support: RenewalPerformanceSideView;
+    };
     largestPending: {
       id: string;
       name: string;

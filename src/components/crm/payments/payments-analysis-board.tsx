@@ -15,6 +15,7 @@ import {
   formatPaymentsInr,
   type PaymentsSummaryView,
 } from "@/components/crm/payments/payments-format";
+import { PaymentsRenewalPerformance } from "@/components/crm/payments/payments-renewal-performance";
 
 const BAND_COLORS = ["#f59e0b", "#3b82f6", "#10b981"];
 
@@ -58,6 +59,15 @@ export function PaymentsAnalysisBoard({
           every scheduled line, not only the next due.
         </p>
       </div>
+
+      {analysis.renewalPerformance ? (
+        <PaymentsRenewalPerformance
+          currentFyLabel={analysis.renewalPerformance.currentFyLabel}
+          lastFyLabel={analysis.renewalPerformance.lastFyLabel}
+          sales={analysis.renewalPerformance.sales}
+          support={analysis.renewalPerformance.support}
+        />
+      ) : null}
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <Metric

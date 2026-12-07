@@ -10,6 +10,7 @@ export const CRM_PAYMENT_STATUS_TAB_IDS = [
   "due_in_45_days",
   "due_in_90_days",
   "upcoming",
+  "upcoming_renewal",
   "fully_paid",
   "renewal",
   "suspended",

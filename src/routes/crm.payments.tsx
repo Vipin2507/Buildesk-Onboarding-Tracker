@@ -72,6 +72,7 @@ const STATUS_TABS: { id: CrmPaymentStatusTabId; label: string }[] = [
   { id: "due_in_45_days", label: "45 days" },
   { id: "due_in_90_days", label: "90 days" },
   { id: "upcoming", label: "Later" },
+  { id: "upcoming_renewal", label: "Upcoming renewal" },
   { id: "fully_paid", label: "Fully paid" },
   { id: "renewal", label: "Renewal payments" },
   { id: "suspended", label: "Suspend" },
@@ -223,6 +224,7 @@ function CrmPaymentsPage() {
   const markRenewalCancelled = useCrmAccountStore((s) => s.markRenewalCancelled);
 
   const statusTab = parseCrmPaymentStatusTab(search.status);
+  const showRenewalDate = statusTab === "renewal" || statusTab === "upcoming_renewal";
   const view = search.view ?? "ledger";
   const page = search.page ?? 1;
   const pageSize = useMemo(() => {
@@ -872,7 +874,7 @@ function CrmPaymentsPage() {
             pageSize={Math.max(rows.length, 1)}
             pageSizeOptions={[]}
             density="compact"
-            sortKey={search.sortBy ?? (statusTab === "renewal" ? "renewalDate" : "nextDueDate")}
+            sortKey={search.sortBy ?? (showRenewalDate ? "renewalDate" : "nextDueDate")}
             sortDir={search.sortDir ?? "asc"}
             onSortChange={(key, dir) =>
               patchSearch({
@@ -1090,11 +1092,11 @@ function CrmPaymentsPage() {
               },
               {
                 key: "nextDue",
-                header: statusTab === "renewal" ? "Renewal date" : "Next due",
+                header: showRenewalDate ? "Renewal date" : "Next due",
                 sortable: true,
-                sortKey: statusTab === "renewal" ? "renewalDate" : "nextDueDate",
+                sortKey: showRenewalDate ? "renewalDate" : "nextDueDate",
                 render: (r) =>
-                  statusTab === "renewal" ? (
+                  showRenewalDate ? (
                     r.renewalDate ? (
                       <span className="text-xs tabular-nums">{formatDate(r.renewalDate)}</span>
                     ) : (

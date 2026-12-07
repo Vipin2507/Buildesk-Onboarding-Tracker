@@ -45,6 +45,7 @@ const paymentStatusSchema = z.enum([
   "due_in_45_days",
   "due_in_90_days",
   "upcoming",
+  "upcoming_renewal",
   "fully_paid",
   "not_started",
   "lost",
