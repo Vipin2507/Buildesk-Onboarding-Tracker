@@ -37,6 +37,7 @@ import { Route as CompaniesRouteImport } from './routes/companies'
 import { Route as ClientVisitsRouteImport } from './routes/client-visits'
 import { Route as AutomationRouteImport } from './routes/automation'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CrmIndexRouteImport } from './routes/crm.index'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
@@ -158,6 +159,11 @@ const ModulesRoute = ModulesRouteImport.update({
 const MeetingsRoute = MeetingsRouteImport.update({
   id: '/meetings',
   path: '/meetings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ActivityRoute = ActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MasterRoute = MasterRouteImport.update({
@@ -530,6 +536,7 @@ const CompaniesCompanyIdModulesPostSalesProjectsProjectIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/admin': typeof AdminRouteWithChildren
   '/automation': typeof AutomationRoute
   '/client-visits': typeof ClientVisitsRoute
@@ -617,6 +624,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/automation': typeof AutomationRoute
   '/client-visits': typeof ClientVisitsRoute
   '/companies': typeof CompaniesRouteWithChildren
@@ -701,6 +709,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/activity': typeof ActivityRoute
   '/admin': typeof AdminRouteWithChildren
   '/automation': typeof AutomationRoute
   '/client-visits': typeof ClientVisitsRoute
@@ -790,6 +799,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/activity'
     | '/admin'
     | '/automation'
     | '/client-visits'
@@ -877,6 +887,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/activity'
     | '/automation'
     | '/client-visits'
     | '/companies'
@@ -960,6 +971,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/activity'
     | '/admin'
     | '/automation'
     | '/client-visits'
@@ -1048,6 +1060,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ActivityRoute: typeof ActivityRoute
   AdminRoute: typeof AdminRouteWithChildren
   AutomationRoute: typeof AutomationRoute
   ClientVisitsRoute: typeof ClientVisitsRoute
@@ -1171,6 +1184,13 @@ declare module '@tanstack/react-router' {
       path: '/meetings'
       fullPath: '/meetings'
       preLoaderRoute: typeof MeetingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/activity': {
+      id: '/activity'
+      path: '/activity'
+      fullPath: '/activity'
+      preLoaderRoute: typeof ActivityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/master': {
@@ -1951,6 +1971,7 @@ const PortalSlugRouteWithChildren = PortalSlugRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ActivityRoute: ActivityRoute,
   AdminRoute: AdminRouteWithChildren,
   AutomationRoute: AutomationRoute,
   ClientVisitsRoute: ClientVisitsRoute,

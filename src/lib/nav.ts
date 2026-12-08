@@ -22,6 +22,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Calendar,
+  History,
   MapPin,
   Zap,
   MessagesSquare,
@@ -53,6 +54,7 @@ export const APP_NAV: NavItem[] = [
   { to: "/tasks", label: "Tasks", icon: CheckSquare, permission: "manageTasks" },
   { to: "/dpr", label: "My DPR", icon: ClipboardCheck, permission: "manageDpr", exact: true },
   { to: "/meetings", label: "Meetings", icon: Calendar, permission: "manageErpMeetings" },
+  { to: "/activity", label: "Activity history", icon: History },
   { to: "/reports", label: "Reports", icon: BarChart3, permission: "viewReports" },
   { to: "/settings", label: "Settings", icon: Settings },
 ];

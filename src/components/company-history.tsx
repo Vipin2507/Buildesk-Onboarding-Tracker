@@ -13,7 +13,6 @@ import { Pill } from "@/components/status-pill";
 import { EmptyState } from "@/components/empty-state";
 import {
   useActivityStore,
-  useCrmEventStore,
   useProjectStore,
   usePostSalesStore,
   useErpTaskStore,
@@ -70,16 +69,8 @@ function dayKey(iso: string) {
   });
 }
 
-function crmKind(eventType: string): ActivityKind {
-  if (eventType.includes("completed") || eventType.includes("active")) return "success";
-  if (eventType.includes("cancelled") || eventType.includes("expired")) return "danger";
-  if (eventType.includes("paused") || eventType.includes("blocked")) return "warning";
-  return "info";
-}
-
 export function CompanyHistoryTab({ companyId }: { companyId: string }) {
   const allActivities = useActivityStore((s) => s.activities);
-  const crmEvents = useCrmEventStore((s) => s.events);
   const tasks = useErpTaskStore((s) => s.tasks);
   const visits = useClientVisitStore((s) => s.visits);
   const onboardingProjects = useProjectStore((s) => s.projects);
@@ -112,27 +103,8 @@ export function CompanyHistoryTab({ companyId }: { companyId: string }) {
       });
     }
 
-    for (const e of crmEvents.filter((x) => x.companyId === companyId)) {
-      const entity =
-        e.entityType === "task"
-          ? "task"
-          : e.entityType === "visit"
-            ? "visit"
-            : e.entityType === "subscription"
-              ? "subscription"
-              : "activity";
-      items.push({
-        id: `crm-${e.id}`,
-        createdAt: e.createdAt,
-        who: e.actorName,
-        what: e.remark ? `${e.eventType.replace(/_/g, " ")} — ${e.remark}` : e.eventType.replace(/_/g, " "),
-        kind: crmKind(e.eventType),
-        entity,
-      });
-    }
-
     return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [allActivities, crmEvents, companyId]);
+  }, [allActivities, companyId]);
 
   const activities = useMemo(() => {
     const kind = kindFromFilter(kindFilter);
