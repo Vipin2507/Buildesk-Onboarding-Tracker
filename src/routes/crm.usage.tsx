@@ -1,10 +1,11 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "framer-motion";
-import { Info, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { Download, Info, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { CrmUsageExportModal } from "@/components/crm/crm-usage-export-modal";
 import { DataTable } from "@/components/data-table";
 import {
   DesignTicketDateField,
@@ -17,6 +18,7 @@ import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { getCrmUsageBoard, refreshCrmUsageAccount } from "@/lib/api";
 import { crmAccountStatusLabel } from "@/lib/crm-account-status";
 import { eachIsoDay, usageFocus, usageTag } from "@/lib/crm-usage";
+import { filterCrmUsageExportRows } from "@/lib/crm-usage-export";
 import { cn } from "@/lib/utils";
 import type { CrmUsageBoard, CrmUsageBoardRow } from "@/types/crm-usage";
 
@@ -236,6 +238,7 @@ function CrmUsagePage() {
   const [filling, setFilling] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [tableSort, setTableSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
 
   // Sync incoming route search params or roll over relative window if needed
@@ -457,6 +460,8 @@ function CrmUsagePage() {
     });
   }, [tableRows, tableSort]);
 
+  const exportRows = useMemo(() => filterCrmUsageExportRows(sortedRows, query), [sortedRows, query]);
+
   const filterChips: { id: string; label: string; patch: Partial<CrmUsageFilters> }[] = [];
   if (query.trim()) filterChips.push({ id: "query", label: `Search: ${query.trim()}`, patch: { query: "" } });
   if (windowId === "custom") {
@@ -570,10 +575,16 @@ function CrmUsagePage() {
             </span>
           </div>
         </div>
-        <button type="button" className="usage-fill" onClick={() => void fillMissing()} disabled={filling || loading}>
-          <RefreshCw className={cn("h-4 w-4", filling && "usage-spin")} />
-          {filling ? `${progress.done}/${progress.total}` : "Fill missing days"}
-        </button>
+        <div className="usage-head-actions">
+          <button type="button" className="usage-export" onClick={() => setExportOpen(true)} disabled={loading}>
+            <Download className="h-4 w-4" />
+            Export Report
+          </button>
+          <button type="button" className="usage-fill" onClick={() => void fillMissing()} disabled={filling || loading}>
+            <RefreshCw className={cn("h-4 w-4", filling && "usage-spin")} />
+            {filling ? `${progress.done}/${progress.total}` : "Fill missing days"}
+          </button>
+        </div>
       </header>
 
       <div className="usage-toolbar">
@@ -920,6 +931,12 @@ function CrmUsagePage() {
         ]}
       />
       </div>
+      <CrmUsageExportModal
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        rows={exportRows}
+        range={{ from, to }}
+      />
     </PageWrap>
   );
 }

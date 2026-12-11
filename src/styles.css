@@ -2523,6 +2523,32 @@ button.aa-row:focus-visible {
   opacity: 1;
 }
 
+.usage-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  padding: 6px 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 220ms var(--ease-out), border-color 220ms var(--ease-out);
+}
+
+.usage-export:hover:not(:disabled) { background: var(--bg-subtle); }
+.usage-export:disabled { cursor: default; opacity: 0.72; }
+.usage-export:focus-visible { outline: 2px solid var(--primary-500); outline-offset: 2px; }
+
 .usage-fill {
   display: inline-flex;
   align-items: center;
