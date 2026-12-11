@@ -5,6 +5,7 @@ import {
   Building2,
   Boxes,
   Copy,
+  CalendarDays,
   Database,
   FileText,
   Layers,
@@ -36,6 +37,7 @@ import { DataControlPanel } from "@/components/master-data-control";
 import {
   useCurrentUser,
   useMasterStore,
+  useSettingsStore,
   type MasterResetSection,
 } from "@/stores";
 import type {
@@ -65,6 +67,7 @@ const SECTIONS = [
   { id: "company-fields", label: "Company Fields", icon: Building2 },
   { id: "project-fields", label: "Project Fields", icon: Boxes },
   { id: "picklists", label: "Picklists", icon: ListChecks },
+  { id: "leaves", label: "Leaves", icon: CalendarDays },
   { id: "inventory", label: "Inventory", icon: Package },
   { id: "workflow", label: "Workflow Steps", icon: Workflow },
   { id: "checklist", label: "Onboarding Checklist", icon: Layers },
@@ -153,6 +156,7 @@ function MasterPage() {
             {section === "company-fields" && <FieldsPanel entity="company" />}
             {section === "project-fields" && <FieldsPanel entity="project" />}
             {section === "picklists" && <PicklistsPanel />}
+            {section === "leaves" && <LeavesPanel />}
             {section === "inventory" && <InventoryPanel />}
             {section === "workflow" && <WorkflowPanel />}
             {section === "checklist" && <ChecklistPanel />}
@@ -179,12 +183,14 @@ function OverviewPanel({ onNavigate }: { onNavigate: (id: SectionId) => void }) 
   const integrations = useMasterStore((s) => s.integrations);
   const triggers = useMasterStore((s) => s.triggers);
   const inventoryItems = useMasterStore((s) => s.inventoryItems ?? []);
+  const leaveTypes = useMasterStore((s) => s.leaveTypes ?? []);
   const platform = useMasterStore((s) => s.platform);
 
   const cards = [
     { label: "Company Fields", value: companyFields.filter((f) => f.enabled).length, total: companyFields.length, to: "company-fields" as const },
     { label: "Project Fields", value: projectFields.filter((f) => f.enabled).length, total: projectFields.length, to: "project-fields" as const },
     { label: "Picklists", value: picklists.length, total: picklists.reduce((n, p) => n + p.values.length, 0), to: "picklists" as const, suffix: "values" },
+    { label: "Leave types", value: leaveTypes.filter((type) => type.enabled).length, total: leaveTypes.length, to: "leaves" as const },
     { label: "Inventory Items", value: inventoryItems.filter((i) => i.enabled).length, total: inventoryItems.length, to: "inventory" as const },
     { label: "Workflow Steps", value: workflowSteps.filter((s) => s.enabled).length, total: workflowSteps.length, to: "workflow" as const },
     { label: "Checklist Items", value: checklistItems.filter((c) => c.enabled).length, total: checklistItems.length, to: "checklist" as const },
@@ -1964,6 +1970,7 @@ function DangerPanel() {
     { id: "integrations", label: "Integrations" },
     { id: "triggers", label: "Triggers" },
     { id: "inventoryItems", label: "Inventory items" },
+    { id: "leaves", label: "Leave types and counts" },
   ];
 
   return (
@@ -2007,6 +2014,175 @@ function DangerPanel() {
           resetAll();
           setConfirmAll(false);
           toast.success("Master configuration restored");
+        }}
+      />
+    </div>
+  );
+}
+
+function LeavesPanel() {
+  const leaveTypes = useMasterStore((s) => s.leaveTypes ?? []);
+  const leaveQuotas = useMasterStore((s) => s.leaveQuotas ?? []);
+  const addLeaveType = useMasterStore((s) => s.addLeaveType);
+  const updateLeaveType = useMasterStore((s) => s.updateLeaveType);
+  const deleteLeaveType = useMasterStore((s) => s.deleteLeaveType);
+  const setLeaveQuota = useMasterStore((s) => s.setLeaveQuota);
+  const roles = useSettingsStore((s) => s.roles);
+  const [draft, setDraft] = useState({ name: "", code: "", paid: true });
+  const [removeId, setRemoveId] = useState<string | null>(null);
+
+  const types = [...leaveTypes].sort((a, b) => a.order - b.order);
+  const roleRows = roles.length
+    ? [...roles].sort((a, b) => a.name.localeCompare(b.name))
+    : [
+        { key: "Admin", name: "Administrator" },
+        { key: "Manager", name: "Manager" },
+        { key: "Viewer", name: "Viewer" },
+      ];
+
+  function quotaFor(roleKey: string, leaveTypeId: string) {
+    return leaveQuotas.find((quota) => quota.roleKey === roleKey && quota.leaveTypeId === leaveTypeId)?.daysPerYear ?? 0;
+  }
+
+  function addType() {
+    const name = draft.name.trim();
+    const code = draft.code.trim().toUpperCase();
+    if (!name || !code) {
+      toast.error("Enter a leave name and a short code.");
+      return;
+    }
+    if (types.some((type) => type.code.toUpperCase() === code)) {
+      toast.error(`${code} is already used.`);
+      return;
+    }
+    const order = types.reduce((max, type) => Math.max(max, type.order), 0) + 1;
+    addLeaveType({ name, code, paid: draft.paid, enabled: true, order });
+    setDraft({ name: "", code: "", paid: true });
+    toast.success(`${name} added. Set the yearly count for each role below.`);
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <SectionHead
+        title="Leave types and counts"
+        description="Define the leaves employees can take, then set how many days each role receives per year. A count of 0 means that role does not receive the leave."
+      />
+      <div className="card-soft grid gap-2 p-3 md:grid-cols-[1fr_120px_auto_auto] md:items-end">
+        <label className="block text-xs font-medium">
+          Leave name
+          <input
+            value={draft.name}
+            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+            placeholder="Casual leave"
+            className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+          />
+        </label>
+        <label className="block text-xs font-medium">
+          Code
+          <input
+            value={draft.code}
+            onChange={(e) => setDraft((d) => ({ ...d, code: e.target.value.toUpperCase().slice(0, 8) }))}
+            placeholder="CL"
+            className="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-sm uppercase"
+          />
+        </label>
+        <label className="flex h-8 items-center gap-2 text-xs font-medium">
+          <Switch checked={draft.paid} onCheckedChange={(paid) => setDraft((d) => ({ ...d, paid }))} />
+          Paid
+        </label>
+        <Button type="button" size="sm" onClick={addType}>
+          <Plus className="mr-1 h-3.5 w-3.5" />
+          Add type
+        </Button>
+      </div>
+
+      <div className="card-soft overflow-x-auto">
+        <table className="w-full min-w-[640px] text-left text-xs">
+          <thead>
+            <tr className="border-b text-[10px] uppercase tracking-wide text-muted-foreground">
+              <th className="px-3 py-2 font-medium">Type</th>
+              <th className="px-3 py-2 font-medium">Code</th>
+              <th className="px-3 py-2 font-medium">Paid</th>
+              <th className="px-3 py-2 font-medium">Shown</th>
+              {roleRows.map((role) => (
+                <th key={role.key} className="px-3 py-2 text-center font-medium">
+                  {role.name}
+                  <div className="font-normal normal-case tracking-normal text-muted-foreground">days / year</div>
+                </th>
+              ))}
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {types.map((type) => (
+              <tr key={type.id} className="border-b last:border-0">
+                <td className="px-3 py-2">
+                  <input
+                    value={type.name}
+                    onChange={(e) => updateLeaveType(type.id, { name: e.target.value })}
+                    className="h-8 w-full min-w-[140px] rounded-md border border-input bg-background px-2 text-sm"
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <input
+                    value={type.code}
+                    onChange={(e) => updateLeaveType(type.id, { code: e.target.value.toUpperCase().slice(0, 8) })}
+                    className="h-8 w-16 rounded-md border border-input bg-background px-2 text-sm uppercase"
+                  />
+                </td>
+                <td className="px-3 py-2">
+                  <Switch checked={type.paid} onCheckedChange={(paid) => updateLeaveType(type.id, { paid })} />
+                </td>
+                <td className="px-3 py-2">
+                  <Switch checked={type.enabled} onCheckedChange={(enabled) => updateLeaveType(type.id, { enabled })} />
+                </td>
+                {roleRows.map((role) => (
+                  <td key={role.key} className="px-3 py-2 text-center">
+                    <input
+                      type="number"
+                      min={0}
+                      max={366}
+                      value={quotaFor(role.key, type.id)}
+                      onChange={(e) => setLeaveQuota(role.key, type.id, Number(e.target.value))}
+                      className="h-8 w-16 rounded-md border border-input bg-background px-2 text-center text-sm tabular-nums"
+                    />
+                  </td>
+                ))}
+                <td className="px-3 py-2 text-right">
+                  <button
+                    type="button"
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setRemoveId(type.id)}
+                    aria-label={`Remove ${type.name}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {types.length === 0 && (
+              <tr>
+                <td colSpan={5 + roleRows.length} className="px-3 py-6 text-center text-muted-foreground">
+                  No leave types yet. Add one above, then set the yearly count for each role.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        Counts apply to the role on the user account. Custom roles created under Settings appear here automatically and start at 0 until you set a number.
+      </p>
+      <ConfirmDeleteDialog
+        open={removeId !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoveId(null);
+        }}
+        title="Remove this leave type?"
+        description="The type and its yearly counts for every role are removed. Existing attendance records are not changed."
+        onConfirm={() => {
+          if (removeId) deleteLeaveType(removeId);
+          setRemoveId(null);
         }}
       />
     </div>

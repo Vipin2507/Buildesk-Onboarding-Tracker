@@ -129,6 +129,8 @@ function masterSnapshot() {
     integrations: s.integrations,
     triggers: s.triggers,
     inventoryItems: s.inventoryItems,
+    leaveTypes: s.leaveTypes,
+    leaveQuotas: s.leaveQuotas,
   };
 }
 

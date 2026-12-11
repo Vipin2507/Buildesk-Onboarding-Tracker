@@ -2,6 +2,8 @@ import type {
   MasterChecklistItemDef,
   MasterFieldDef,
   MasterIntegrationDef,
+  MasterLeaveQuota,
+  MasterLeaveType,
   MasterInventoryItem,
   MasterInventoryWorkflowStep,
   MasterModuleDef,
@@ -41,6 +43,8 @@ type MasterState = {
   integrations: MasterIntegrationDef[];
   triggers: MasterTriggerDef[];
   inventoryItems: MasterInventoryItem[];
+  leaveTypes: MasterLeaveType[];
+  leaveQuotas: MasterLeaveQuota[];
 
   updatePlatform: (data: Partial<MasterPlatformSettings>) => void;
 
@@ -105,6 +109,11 @@ type MasterState = {
   applyDefaultWorkflowToItem: (itemId: string) => void;
   clearInventoryWorkflow: (itemId: string) => void;
 
+  addLeaveType: (data: Omit<MasterLeaveType, "id" | "createdAt" | "updatedAt">) => void;
+  updateLeaveType: (id: string, data: Partial<MasterLeaveType>) => void;
+  deleteLeaveType: (id: string) => void;
+  setLeaveQuota: (roleKey: string, leaveTypeId: string, daysPerYear: number) => void;
+
   resetSection: (section: MasterResetSection) => void;
   resetAll: () => void;
 };
@@ -120,7 +129,8 @@ export type MasterResetSection =
   | "modules"
   | "integrations"
   | "triggers"
-  | "inventoryItems";
+  | "inventoryItems"
+  | "leaves";
 
 function withId<T extends object>(data: T) {
   const now = nowIso();
@@ -185,6 +195,19 @@ function patchInventoryItem(
   return items.map((item) => (item.id === itemId ? touch(patch(item)) : item));
 }
 
+const LEAVE_SEED_AT = "2026-01-01T00:00:00.000Z";
+
+const SEED_LEAVE_TYPES: MasterLeaveType[] = [
+  { id: "leave-casual", name: "Casual leave", code: "CL", paid: true, enabled: true, order: 1, createdAt: LEAVE_SEED_AT, updatedAt: LEAVE_SEED_AT },
+  { id: "leave-sick", name: "Sick leave", code: "SL", paid: true, enabled: true, order: 2, createdAt: LEAVE_SEED_AT, updatedAt: LEAVE_SEED_AT },
+  { id: "leave-earned", name: "Earned leave", code: "EL", paid: true, enabled: true, order: 3, createdAt: LEAVE_SEED_AT, updatedAt: LEAVE_SEED_AT },
+  { id: "leave-unpaid", name: "Unpaid leave", code: "UL", paid: false, enabled: true, order: 4, createdAt: LEAVE_SEED_AT, updatedAt: LEAVE_SEED_AT },
+];
+
+const SEED_LEAVE_QUOTAS: MasterLeaveQuota[] = ["Admin", "Manager", "Viewer"].flatMap((roleKey) =>
+  SEED_LEAVE_TYPES.map((type) => ({ roleKey, leaveTypeId: type.id, daysPerYear: 0 })),
+);
+
 const INITIAL: Pick<
   MasterState,
   | "platform"
@@ -198,6 +221,8 @@ const INITIAL: Pick<
   | "integrations"
   | "triggers"
   | "inventoryItems"
+  | "leaveTypes"
+  | "leaveQuotas"
 > = {
   platform: SEED_PLATFORM,
   companyFields: SEED_COMPANY_FIELDS,
@@ -210,6 +235,8 @@ const INITIAL: Pick<
   integrations: SEED_INTEGRATIONS,
   triggers: SEED_TRIGGERS,
   inventoryItems: SEED_INVENTORY,
+  leaveTypes: SEED_LEAVE_TYPES,
+  leaveQuotas: SEED_LEAVE_QUOTAS,
 };
 
 export const useMasterStore = createPersistedStore<MasterState>("master-config-v2", (set, get) => ({
@@ -448,6 +475,44 @@ export const useMasterStore = createPersistedStore<MasterState>("master-config-v
     }));
   },
 
+  addLeaveType: (data) => {
+    const name = data.name.trim();
+    const code = data.code.trim().toUpperCase();
+    if (!name || !code) return;
+    const order = (get().leaveTypes ?? []).reduce((max, type) => Math.max(max, type.order), 0) + 1;
+    set((s) => ({ leaveTypes: [...(s.leaveTypes ?? []), withId({ ...data, name, code, order })] }));
+    logActivity({ who: "You", what: `Added leave type ${name}`, kind: "success" });
+  },
+  updateLeaveType: (id, data) => {
+    set((s) => ({
+      leaveTypes: (s.leaveTypes ?? []).map((type) => (type.id === id ? touch({ ...type, ...data }) : type)),
+    }));
+  },
+  deleteLeaveType: (id) => {
+    const type = (get().leaveTypes ?? []).find((item) => item.id === id);
+    set((s) => ({
+      leaveTypes: (s.leaveTypes ?? []).filter((item) => item.id !== id),
+      leaveQuotas: (s.leaveQuotas ?? []).filter((quota) => quota.leaveTypeId !== id),
+    }));
+    logActivity({ who: "You", what: `Removed leave type ${type?.name ?? id}`, kind: "warning" });
+  },
+  setLeaveQuota: (roleKey, leaveTypeId, daysPerYear) => {
+    const days = Math.max(0, Math.min(366, Math.round(Number(daysPerYear) || 0)));
+    set((s) => {
+      const quotas = s.leaveQuotas ?? [];
+      const exists = quotas.some((quota) => quota.roleKey === roleKey && quota.leaveTypeId === leaveTypeId);
+      return {
+        leaveQuotas: exists
+          ? quotas.map((quota) =>
+              quota.roleKey === roleKey && quota.leaveTypeId === leaveTypeId
+                ? { ...quota, daysPerYear: days }
+                : quota,
+            )
+          : [...quotas, { roleKey, leaveTypeId, daysPerYear: days }],
+      };
+    });
+  },
+
   resetSection: (section) => {
     const map: Record<MasterResetSection, Partial<typeof INITIAL>> = {
       platform: { platform: SEED_PLATFORM },
@@ -461,6 +526,7 @@ export const useMasterStore = createPersistedStore<MasterState>("master-config-v
       integrations: { integrations: SEED_INTEGRATIONS },
       triggers: { triggers: SEED_TRIGGERS },
       inventoryItems: { inventoryItems: SEED_INVENTORY },
+      leaves: { leaveTypes: SEED_LEAVE_TYPES, leaveQuotas: SEED_LEAVE_QUOTAS },
     };
     set(map[section]);
     logActivity({ who: "You", what: `Reset master section: ${section}`, kind: "warning" });

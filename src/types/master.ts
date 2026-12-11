@@ -132,6 +132,24 @@ export type MasterInventoryWorkflowStep = Timestamps & {
   order: number;
 };
 
+/** Leave type shown in Masters. Yearly counts live on MasterLeaveQuota, one row per role. */
+export type MasterLeaveType = Timestamps & {
+  id: string;
+  name: string;
+  /** Short code such as CL or SL. */
+  code: string;
+  paid: boolean;
+  enabled: boolean;
+  order: number;
+};
+
+/** Yearly allowance of one leave type for one role. Missing rows mean 0 days. */
+export type MasterLeaveQuota = {
+  roleKey: string;
+  leaveTypeId: string;
+  daysPerYear: number;
+};
+
 /** Catalog item with a fully user-managed workflow. */
 export type MasterInventoryItem = Timestamps & {
   id: string;
