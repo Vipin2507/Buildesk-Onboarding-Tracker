@@ -1,19 +1,35 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Kanban, List, Plus, Search } from "lucide-react";
+import { Eye, Kanban, LifeBuoy, List, Plus, Search } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { DataTable } from "@/components/data-table";
+import { CrmSupportKpiCards } from "@/components/crm/support/crm-support-kpi-cards";
+import {
+  supportDaysOpen,
+  supportPriorityDot,
+  supportStatusPill,
+  supportTypePill,
+} from "@/components/crm/support/crm-support-visual";
+import {
+  formatDaysOpen,
+  personInitials,
+  TICKET_AGING_DAYS,
+} from "@/components/crm/tickets/crm-tickets-format";
 import {
   DesignTicketFilterField,
   DesignTicketSelect,
 } from "@/components/design-ticket/design-ticket-fields";
-import { DesignTicketFilterBar, TICKET_EASE } from "@/components/design-ticket/design-ticket-shared";
+import {
+  DesignTicketFilterBar,
+  TICKET_EASE,
+  ticketPageVariants,
+  ticketSectionVariants,
+} from "@/components/design-ticket/design-ticket-shared";
 import { EmptyState } from "@/components/empty-state";
 import { EntityFormModal } from "@/components/entity-form-modal";
 import { PageWrap } from "@/components/page-header";
-import { Pill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
@@ -51,21 +67,21 @@ const KPI_CHIPS = [
 
 type KpiFilterId = (typeof KPI_CHIPS)[number]["id"];
 
-type FilterTone = "muted" | "warning" | "success" | "danger" | "info";
-
-const FILTER_BOX_COUNT_TONE: Record<FilterTone, string> = {
-  muted: "text-foreground",
-  warning: "text-amber-600 dark:text-amber-400",
-  success: "text-emerald-600 dark:text-emerald-400",
-  info: "text-primary",
-  danger: "text-destructive",
-};
-
-function filterTone(id: KpiFilterId): FilterTone {
-  if (id === "open") return "info";
-  if (id === "critical") return "danger";
-  if (id === "resolved") return "success";
-  return "muted";
+function twoLinePersonName(value?: string | null) {
+  const name = value?.trim();
+  if (!name) {
+    return <span className="block min-h-[2rem] text-xs leading-4 text-muted-foreground">Unassigned</span>;
+  }
+  const parts = name.split(/\s+/).filter(Boolean);
+  const splitAt = Math.max(1, Math.ceil(parts.length / 2));
+  const first = parts.slice(0, splitAt).join(" ");
+  const second = parts.slice(splitAt).join(" ");
+  return (
+    <span className="block min-h-[2rem] text-xs leading-4">
+      <span className="block truncate">{first}</span>
+      <span className="block truncate text-muted-foreground">{second || "\u00A0"}</span>
+    </span>
+  );
 }
 
 function matchesKpi(ticket: Ticket, kpiFilter: KpiFilterId) {
@@ -173,6 +189,28 @@ function CrmSupportDeskPage() {
     () => users.filter((u) => u.active && (u.productScope === "crm" || u.role === "Admin")),
     [users],
   );
+  const userName = useMemo(() => {
+    const map = new Map(users.map((user) => [user.id, user.name]));
+    return (id?: string) => (id ? map.get(id)?.trim() || "" : "");
+  }, [users]);
+
+  const displayRows = useMemo(
+    () =>
+      filtered.map((ticket) => {
+        const closed =
+          ticket.status === "Resolved" || ticket.status === "Closed" || ticket.status === "Released";
+        return {
+          ...ticket,
+          accountName: accountName(ticket.companyId),
+          assigneeName: userName(ticket.assignedUserId) || userName(ticket.developerId),
+          daysOpen: supportDaysOpen(
+            ticket.raisedOn,
+            closed ? ticket.resolutionAt || ticket.updatedAt : undefined,
+          ),
+        };
+      }),
+    [filtered, accountName, userName],
+  );
 
   function clearFilters() {
     setListFilters({ ...SUPPORT_LIST_FILTER_DEFAULTS });
@@ -221,13 +259,21 @@ function CrmSupportDeskPage() {
 
   return (
     <PageWrap compact flushTop>
-      <div className="mb-0 border-b border-border pb-2 pt-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <motion.div variants={ticketPageVariants} initial="hidden" animate="show" className="space-y-3 pb-4">
+      <motion.div variants={ticketSectionVariants} className="border-b border-border pb-3 pt-1">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-base font-medium tracking-tight">Support Desk</h1>
-            <p className="text-xs text-muted-foreground">
-              {filtered.length} {filtered.length === 1 ? "ticket" : "tickets"}
-            </p>
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <LifeBuoy className="h-4 w-4" />
+              </span>
+              <div>
+                <h1 className="text-base font-semibold tracking-tight">Support Desk</h1>
+                <p className="text-xs text-muted-foreground">
+                  Internal CRM tickets · {filtered.length} shown
+                </p>
+              </div>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex rounded-lg border border-border/80 bg-muted/30 p-0.5">
@@ -258,55 +304,24 @@ function CrmSupportDeskPage() {
                 Board
               </button>
             </div>
-            <Button size="sm" className="h-8 gap-1 bg-primary px-3 text-xs" onClick={() => setCreateOpen(true)}>
+            <Button
+              size="sm"
+              className="h-8 gap-1 bg-primary px-3 text-xs shadow-sm shadow-primary/20"
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus className="h-3.5 w-3.5" />
               New ticket
             </Button>
           </div>
         </div>
+      </motion.div>
 
-        <div
-          role="tablist"
-          aria-label="Support ticket filters"
-          className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4"
-        >
-          {KPI_CHIPS.map((chip) => {
-            const active = kpiFilter === chip.id;
-            const tone = filterTone(chip.id);
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setKpiFilter(chip.id)}
-                className={cn(
-                  "flex min-h-[3.25rem] min-w-0 flex-col justify-center rounded-lg border bg-card px-2.5 py-2 text-left shadow-sm transition-all",
-                  "hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-                  active
-                    ? "border-primary/40 bg-primary/5 ring-1 ring-primary/20"
-                    : "border-border/80",
-                )}
-              >
-                <span className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                  {chip.label}
-                </span>
-                <span
-                  className={cn(
-                    "mt-1 text-lg font-semibold tabular-nums leading-none",
-                    FILTER_BOX_COUNT_TONE[tone],
-                  )}
-                >
-                  {kpiCounts[chip.id]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <motion.div variants={ticketSectionVariants}>
+        <CrmSupportKpiCards counts={kpiCounts} active={kpiFilter} onSelect={setKpiFilter} />
+      </motion.div>
 
       {view === "list" ? (
-        <div className="-mx-3 sm:-mx-4 lg:-mx-5">
+        <motion.div variants={ticketSectionVariants} className="-mx-3 sm:-mx-4 lg:-mx-5">
           <div className="px-3 sm:px-4 lg:px-5">
             <DesignTicketFilterBar
               variant="inline"
@@ -387,14 +402,14 @@ function CrmSupportDeskPage() {
               </div>
             ) : (
               <motion.div
-                initial={{ opacity: 0, y: 4 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22, ease: TICKET_EASE }}
-                className="bg-card [&_tbody_tr]:bg-card [&_thead]:bg-card"
+                transition={{ duration: 0.28, ease: TICKET_EASE }}
+                className="bg-card [&_tbody_tr]:bg-card [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-primary/[0.03] [&_thead]:bg-card"
               >
                 <DataTable
                   flush
-                  data={filtered}
+                  data={displayRows}
                   getRowId={(t) => t.id}
                   hideSearch
                   density="compact"
@@ -402,45 +417,70 @@ function CrmSupportDeskPage() {
                   onRowClick={(t) =>
                     void navigate({ to: "/crm/support/$ticketId", params: { ticketId: t.id } })
                   }
+                  actions={(t) => (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                      aria-label="Open ticket"
+                      onClick={() =>
+                        void navigate({ to: "/crm/support/$ticketId", params: { ticketId: t.id } })
+                      }
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                   columns={[
                     {
-                      key: "title",
-                      header: "Ticket",
+                      key: "id",
+                      header: "Ticket ID",
                       sortable: true,
                       render: (t) => (
-                        <div className="min-w-0">
+                        <span className="text-xs font-semibold text-primary">{t.id}</span>
+                      ),
+                    },
+                    {
+                      key: "title",
+                      header: "Subject",
+                      sortable: true,
+                      render: (t) => (
+                        <div className="min-w-[10rem] max-w-[16rem]">
                           <div className="truncate text-xs font-medium">{t.title}</div>
-                          <div className="text-[10px] text-muted-foreground">{t.type}</div>
+                          <div className="truncate text-[10px] text-muted-foreground">
+                            Raised {formatDate(t.raisedOn)}
+                          </div>
                         </div>
                       ),
                     },
                     {
-                      key: "account",
+                      key: "accountName",
                       header: "Account",
                       sortable: true,
                       render: (t) => (
-                        <span className="text-xs">{accountName(t.companyId)}</span>
+                        <Link
+                          to="/crm/accounts/$accountId"
+                          params={{ accountId: t.companyId }}
+                          className="text-xs text-primary hover:underline"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {t.accountName}
+                        </Link>
                       ),
                     },
                     {
-                      key: "status",
-                      header: "Status",
+                      key: "type",
+                      header: "Type",
                       sortable: true,
                       render: (t) => (
-                        <select
-                          className="h-7 rounded border bg-background px-1.5 text-[11px]"
-                          value={t.status}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            updateTicket(t.id, { status: e.target.value as TicketStatus })
-                          }
+                        <span
+                          className={cn(
+                            "inline-flex max-w-[9rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                            supportTypePill(t.type),
+                          )}
                         >
-                          {TICKET_KANBAN_COLUMNS.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
+                          {t.type}
+                        </span>
                       ),
                     },
                     {
@@ -448,17 +488,82 @@ function CrmSupportDeskPage() {
                       header: "Priority",
                       sortable: true,
                       render: (t) => (
-                        <Pill tone={t.priority === "Critical" ? "danger" : "accent"} className="text-[10px]">
-                          {t.priority}
-                        </Pill>
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          <span className={cn("h-2 w-2 shrink-0 rounded-full", supportPriorityDot(t.priority))} />
+                          <select
+                            className="h-7 rounded-md border bg-background px-1.5 text-[11px]"
+                            value={t.priority}
+                            onChange={(e) =>
+                              updateTicket(t.id, { priority: e.target.value as TicketPriority })
+                            }
+                          >
+                            {SUPPORT_PRIORITIES.map((priority) => (
+                              <option key={priority} value={priority}>
+                                {priority}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       ),
                     },
                     {
-                      key: "raised",
-                      header: "Raised",
+                      key: "assigneeName",
+                      header: "Assignee",
+                      sortable: true,
+                      render: (t) =>
+                        t.assigneeName ? (
+                          <div className="flex min-w-[6.5rem] items-center gap-1.5">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[9px] font-semibold text-primary">
+                              {personInitials(t.assigneeName)}
+                            </span>
+                            {twoLinePersonName(t.assigneeName)}
+                          </div>
+                        ) : (
+                          twoLinePersonName("")
+                        ),
+                    },
+                    {
+                      key: "status",
+                      header: "Status",
                       sortable: true,
                       render: (t) => (
-                        <span className="text-xs text-muted-foreground">{formatDate(t.raisedOn)}</span>
+                        <select
+                          className={cn(
+                            "h-7 rounded-full border px-2 text-[10px] font-semibold",
+                            supportStatusPill(t.status),
+                          )}
+                          value={t.status}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) =>
+                            updateTicket(t.id, { status: e.target.value as TicketStatus })
+                          }
+                        >
+                          {TICKET_KANBAN_COLUMNS.map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                        </select>
+                      ),
+                    },
+                    {
+                      key: "daysOpen",
+                      header: "Days open",
+                      sortable: true,
+                      render: (t) => (
+                        <span
+                          className={cn(
+                            "text-xs font-medium tabular-nums",
+                            t.daysOpen >= TICKET_AGING_DAYS
+                              ? "text-rose-600 dark:text-rose-400"
+                              : t.daysOpen >= 3
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-muted-foreground",
+                          )}
+                          title={`Raised ${formatDate(t.raisedOn)}`}
+                        >
+                          {formatDaysOpen(t.daysOpen)}
+                        </span>
                       ),
                     },
                   ]}
@@ -466,7 +571,7 @@ function CrmSupportDeskPage() {
               </motion.div>
             )}
           </div>
-        </div>
+        </motion.div>
       ) : crmTickets.length === 0 ? (
         <div className="px-3 pt-3 sm:px-4 lg:px-5">
           <EmptyState
@@ -477,16 +582,29 @@ function CrmSupportDeskPage() {
           />
         </div>
       ) : (
-        <div className="grid gap-2 px-3 pt-3 sm:px-4 md:grid-cols-2 xl:grid-cols-5 lg:px-5">
-          {TICKET_KANBAN_COLUMNS.map((status) => {
-            const col = filtered.filter((t) => t.status === status);
+        <motion.div
+          variants={ticketSectionVariants}
+          className="grid gap-2 md:grid-cols-2 xl:grid-cols-5"
+        >
+          {TICKET_KANBAN_COLUMNS.filter(
+            (status) =>
+              status === "Open" ||
+              status === "In Progress" ||
+              status === "Pending" ||
+              status === "Resolved" ||
+              status === "Closed" ||
+              displayRows.some((row) => row.status === status),
+          ).map((status) => {
+            const col = displayRows.filter((t) => t.status === status);
             return (
-              <div
-                key={status}
-                className="rounded-lg border border-border/80 bg-card p-2 shadow-sm"
-              >
-                <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div key={status} className="rounded-xl border border-border/80 bg-card p-2 shadow-sm">
+                <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                  <span
+                    className={cn(
+                      "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                      supportStatusPill(status),
+                    )}
+                  >
                     {status}
                   </span>
                   <span className="text-[10px] tabular-nums text-muted-foreground">{col.length}</span>
@@ -500,19 +618,44 @@ function CrmSupportDeskPage() {
                         key={t.id}
                         to="/crm/support/$ticketId"
                         params={{ ticketId: t.id }}
-                        className="block rounded-md border border-border/60 bg-background p-2 transition-colors hover:border-primary/40"
+                        className="block rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]"
                       >
-                        <div className="text-xs font-medium leading-snug">{t.title}</div>
-                        <div className="mt-1 text-[10px] text-muted-foreground">
-                          {accountName(t.companyId)}
-                        </div>
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          <Pill tone="accent" className="text-[9px]">
-                            {t.priority}
-                          </Pill>
-                          <Pill tone="muted" className="text-[9px]">
+                        <div className="text-[10px] font-semibold text-primary">{t.id}</div>
+                        <div className="mt-0.5 text-xs font-medium leading-snug">{t.title}</div>
+                        <div className="mt-1 truncate text-[10px] text-muted-foreground">{t.accountName}</div>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(t.priority))} />
+                          <span className="text-[10px] text-muted-foreground">{t.priority}</span>
+                          <span
+                            className={cn(
+                              "inline-flex max-w-[8rem] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                              supportTypePill(t.type),
+                            )}
+                          >
                             {t.type}
-                          </Pill>
+                          </span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          {t.assigneeName ? (
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[8px] font-semibold text-primary">
+                                {personInitials(t.assigneeName)}
+                              </span>
+                              <span className="truncate text-[10px]">{t.assigneeName}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-muted-foreground">Unassigned</span>
+                          )}
+                          <span
+                            className={cn(
+                              "shrink-0 text-[10px] font-medium tabular-nums",
+                              t.daysOpen >= TICKET_AGING_DAYS
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {formatDaysOpen(t.daysOpen)}
+                          </span>
                         </div>
                       </Link>
                     ))
@@ -521,8 +664,9 @@ function CrmSupportDeskPage() {
               </div>
             );
           })}
-        </div>
+        </motion.div>
       )}
+      </motion.div>
 
       <EntityFormModal
         open={createOpen}

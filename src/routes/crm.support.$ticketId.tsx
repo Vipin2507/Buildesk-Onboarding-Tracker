@@ -17,7 +17,8 @@ import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useDetailLoading } from "@/hooks/use-detail-loading";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
-import { formatDate } from "@/lib/utils";
+import { supportPriorityDot, supportStatusPill, supportTypePill } from "@/components/crm/support/crm-support-visual";
+import { cn, formatDate } from "@/lib/utils";
 import {
   useCrmAccountStore,
   useTicketStore,
@@ -131,7 +132,10 @@ function CrmSupportTicketDetail() {
               <dt className="text-[10px] uppercase text-muted-foreground">Type</dt>
               <dd className="mt-1">
                 <select
-                  className="h-8 w-full rounded border bg-background px-2 text-xs"
+                  className={cn(
+                    "h-8 w-full rounded-full border px-2 text-xs font-semibold",
+                    supportTypePill(ticket.type),
+                  )}
                   value={ticket.type}
                   onChange={(e) => updateTicket(ticket.id, { type: e.target.value as TicketType })}
                 >
@@ -146,8 +150,10 @@ function CrmSupportTicketDetail() {
             <div>
               <dt className="text-[10px] uppercase text-muted-foreground">Priority</dt>
               <dd className="mt-1">
+                <div className="flex items-center gap-2">
+                  <span className={cn("h-2 w-2 shrink-0 rounded-full", supportPriorityDot(ticket.priority))} />
                 <select
-                  className="h-8 w-full rounded border bg-background px-2 text-xs"
+                  className="h-8 w-full rounded-md border bg-background px-2 text-xs"
                   value={ticket.priority}
                   onChange={(e) =>
                     updateTicket(ticket.id, { priority: e.target.value as TicketPriority })
@@ -159,13 +165,17 @@ function CrmSupportTicketDetail() {
                     </option>
                   ))}
                 </select>
+                </div>
               </dd>
             </div>
             <div>
               <dt className="text-[10px] uppercase text-muted-foreground">Status</dt>
               <dd className="mt-1">
                 <select
-                  className="h-8 w-full rounded border bg-background px-2 text-xs"
+                  className={cn(
+                    "h-8 w-full rounded-full border px-2 text-xs font-semibold",
+                    supportStatusPill(ticket.status),
+                  )}
                   value={ticket.status}
                   onChange={(e) =>
                     updateTicket(ticket.id, { status: e.target.value as TicketStatus })
