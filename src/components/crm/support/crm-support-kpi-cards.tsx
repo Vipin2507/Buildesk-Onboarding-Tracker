@@ -19,7 +19,7 @@ const CARDS: {
   {
     id: "all",
     label: "Total Tickets",
-    hint: "CRM support desk",
+    hint: "Support desk",
     icon: LifeBuoy,
     iconWrap: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
     valueTone: "text-sky-700 dark:text-sky-300",
@@ -58,10 +58,12 @@ export function CrmSupportKpiCards({
   counts,
   active,
   onSelect,
+  totalHint = "Support desk",
 }: {
   counts: Record<SupportDeskKpiId, number>;
   active: SupportDeskKpiId;
   onSelect: (id: SupportDeskKpiId) => void;
+  totalHint?: string;
 }) {
   return (
     <div role="tablist" aria-label="Support ticket filters" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
@@ -102,7 +104,9 @@ export function CrmSupportKpiCards({
               <div className={cn("mt-0.5 text-xl font-semibold tabular-nums leading-none", card.valueTone)}>
                 <CountUp to={counts[card.id]} duration={0.85} />
               </div>
-              <div className="mt-1 truncate text-[10px] text-muted-foreground">{card.hint}</div>
+              <div className="mt-1 truncate text-[10px] text-muted-foreground">
+                {card.id === "all" ? totalHint : card.hint}
+              </div>
             </div>
           </motion.button>
         );

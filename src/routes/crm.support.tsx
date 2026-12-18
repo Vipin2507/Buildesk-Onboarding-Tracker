@@ -317,7 +317,12 @@ function CrmSupportDeskPage() {
       </motion.div>
 
       <motion.div variants={ticketSectionVariants}>
-        <CrmSupportKpiCards counts={kpiCounts} active={kpiFilter} onSelect={setKpiFilter} />
+        <CrmSupportKpiCards
+          counts={kpiCounts}
+          active={kpiFilter}
+          onSelect={setKpiFilter}
+          totalHint="CRM accounts"
+        />
       </motion.div>
 
       {view === "list" ? (

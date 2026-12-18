@@ -6,8 +6,8 @@ import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 
+import { supportPriorityDot, supportStatusPill, supportTypePill } from "@/components/crm/support/crm-support-visual";
 import { PageHeader, PageWrap, AnimatedSection } from "@/components/page-header";
-import { Pill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteDialog, EntityFormModal } from "@/components/entity-form-modal";
 import { DatePickerField } from "@/components/date-picker-field";
@@ -25,7 +25,7 @@ import {
 } from "@/stores";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { TicketStatus } from "@/types";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 export const Route = createFileRoute("/support/$ticketId")({
   component: TicketDetail,
@@ -206,9 +206,26 @@ function TicketDetail() {
       />
 
       <AnimatedSection delay={0.04} className="mb-3 flex flex-wrap items-center gap-1.5">
-        <Pill tone={ticket.type === "Bug" ? "danger" : "info"}>{ticket.type}</Pill>
-        <Pill tone={ticket.priority === "Critical" ? "danger" : "warning"}>{ticket.priority}</Pill>
-        <Pill tone="muted">{ticket.status}</Pill>
+        <span
+          className={cn(
+            "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            supportTypePill(ticket.type),
+          )}
+        >
+          {ticket.type}
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 py-0.5 text-[10px] font-semibold">
+          <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
+          {ticket.priority}
+        </span>
+        <span
+          className={cn(
+            "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+            supportStatusPill(ticket.status),
+          )}
+        >
+          {ticket.status}
+        </span>
       </AnimatedSection>
 
       <div className="grid gap-3 lg:grid-cols-[1fr_260px]">
@@ -246,7 +263,10 @@ function TicketDetail() {
               value={ticket.status}
               disabled={!canManageTickets}
               onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
-              className="h-10 w-full max-w-xs rounded-lg border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-60"
+              className={cn(
+                "h-8 w-full max-w-xs rounded-full border px-3 text-xs font-semibold outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-60",
+                supportStatusPill(ticket.status),
+              )}
             >
               {TICKET_KANBAN_COLUMNS.map((s) => (
                 <option key={s} value={s}>
