@@ -12,7 +12,7 @@ import {
 } from "@/components/design-ticket/design-ticket-fields";
 import { DesignTicketFilterBar } from "@/components/design-ticket/design-ticket-shared";
 import { EmptyState } from "@/components/empty-state";
-import { ErpPaymentsCompanyExpand } from "@/components/erp/erp-payments-company-expand";
+import { ERP_PAYMENTS_COL, ErpPaymentsCompanyExpand } from "@/components/erp/erp-payments-company-expand";
 import { PageWrap } from "@/components/page-header";
 import { ProgressBar } from "@/components/progress-bar";
 import { Badge } from "@/components/ui/badge";
@@ -338,6 +338,7 @@ function ErpPaymentsPage() {
             hideSearch
             pageSize={20}
             flush
+            layout="fixed"
             expandedRowIds={expandedRowIds}
             onRowClick={(row) => toggleExpand(row.companyId)}
             renderExpandedRow={(row) => <ErpPaymentsCompanyExpand row={row} />}
@@ -345,6 +346,7 @@ function ErpPaymentsPage() {
               {
                 key: "expand",
                 header: "",
+                className: ERP_PAYMENTS_COL.expand,
                 render: (row) => {
                   const open = expandedRowIds.has(row.companyId);
                   return (
@@ -357,6 +359,7 @@ function ErpPaymentsPage() {
               {
                 key: "company",
                 header: "Company",
+                className: ERP_PAYMENTS_COL.company,
                 render: (row) => (
                   <div className="min-w-0">
                     <Link
@@ -369,7 +372,7 @@ function ErpPaymentsPage() {
                       {row.companyName}
                     </Link>
                     <div className="text-[11px] text-muted-foreground">
-                      {row.city} · {row.projectCount} {row.projectCount === 1 ? "project" : "projects"}
+                      {[row.city.trim(), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`].filter(Boolean).join(" · ")}
                     </div>
                   </div>
                 ),
@@ -377,21 +380,25 @@ function ErpPaymentsPage() {
               {
                 key: "deal",
                 header: "Deal",
+                className: cn(ERP_PAYMENTS_COL.deal, "whitespace-nowrap"),
                 render: (row) => <span className="tabular-nums">{formatInr(row.dealSize)}</span>,
               },
               {
                 key: "received",
                 header: "Received",
+                className: cn(ERP_PAYMENTS_COL.received, "whitespace-nowrap"),
                 render: (row) => <span className="tabular-nums">{formatInr(row.paymentReceived)}</span>,
               },
               {
                 key: "pending",
                 header: "Pending",
+                className: cn(ERP_PAYMENTS_COL.pending, "whitespace-nowrap"),
                 render: (row) => <span className="font-medium tabular-nums">{formatInr(row.pendingAmount)}</span>,
               },
               {
                 key: "progress",
                 header: "Collected",
+                className: ERP_PAYMENTS_COL.collected,
                 render: (row) => (
                   <div className="min-w-[7rem]">
                     <ProgressBar value={row.collectionPercent} />
@@ -402,6 +409,7 @@ function ErpPaymentsPage() {
               {
                 key: "status",
                 header: "Status",
+                className: ERP_PAYMENTS_COL.status,
                 render: (row) => (
                   <Badge variant="outline" className={cn("rounded-md px-1.5 py-0 text-[10px] font-medium", paymentStatusBadge(row.paymentStatus))}>
                     {row.paymentStatus}
@@ -411,6 +419,7 @@ function ErpPaymentsPage() {
               {
                 key: "due",
                 header: "Next due",
+                className: ERP_PAYMENTS_COL.due,
                 render: (row) => {
                   if (row.overdueAmount > 0) {
                     return (

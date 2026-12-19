@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Check, ChevronsUpDown, Download, FileSpreadsheet, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -12,6 +12,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { applyErpPaymentsSheet, listProjects } from "@/lib/api";
 import {
   buildErpPaymentsSheetPlan,
@@ -23,6 +32,88 @@ import {
 } from "@/lib/erp-payments-sheet-import";
 import { cn, formatInr } from "@/lib/utils";
 import { useCompanyStore, useProjectStore } from "@/stores";
+import type { Company } from "@/types";
+
+function CompanySearchPicker({
+  companies,
+  value,
+  skipped,
+  onChange,
+}: {
+  companies: Company[];
+  value: string;
+  skipped: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = companies.find((company) => company.id === value);
+  const label = skipped ? "Skip this row" : (selected?.name ?? "Choose company");
+
+  return (
+    <Popover open={open} onOpenChange={setOpen} modal>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          className={cn(
+            "h-8 w-full min-w-[14rem] justify-between px-2 text-xs font-normal",
+            !selected && !skipped && "text-muted-foreground",
+          )}
+        >
+          <span className="truncate">{label}</span>
+          <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[min(22rem,var(--radix-popover-trigger-width))] p-0" align="start">
+        <Command>
+          <CommandInput placeholder="Search company or city…" className="h-9 text-xs" />
+          <CommandList className="max-h-56">
+            <CommandEmpty className="py-4 text-xs">No companies found</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                value="skip this row"
+                onSelect={() => {
+                  onChange("__skip__");
+                  setOpen(false);
+                }}
+                className="text-xs text-muted-foreground"
+              >
+                <Check className={cn("mr-2 h-3.5 w-3.5", skipped ? "opacity-100" : "opacity-0")} />
+                Skip this row
+              </CommandItem>
+              {companies.map((company) => (
+                <CommandItem
+                  key={company.id}
+                  value={`${company.name} ${company.city ?? ""}`}
+                  onSelect={() => {
+                    onChange(company.id);
+                    setOpen(false);
+                  }}
+                  className="text-xs"
+                >
+                  <Check
+                    className={cn(
+                      "mr-2 h-3.5 w-3.5 text-primary",
+                      value === company.id && !skipped ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{company.name}</span>
+                    {company.city ? (
+                      <span className="block truncate text-[10px] text-muted-foreground">{company.city}</span>
+                    ) : null}
+                  </span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export function ErpPaymentsBulkUpdateModal({
   open,
@@ -236,11 +327,11 @@ export function ErpPaymentsBulkUpdateModal({
                           <td className="px-2 py-2">
                             {row.action === "pick" || row.action === "update" ? (
                               <div className="grid gap-1">
-                                <select
-                                  className="h-8 w-full min-w-[12rem] rounded-md border bg-background px-2 text-xs"
-                                  value={picks[row.rowNumber]?.skip ? "__skip__" : (picks[row.rowNumber]?.companyId ?? row.companyId ?? "")}
-                                  onChange={(event) => {
-                                    const value = event.target.value;
+                                <CompanySearchPicker
+                                  companies={companyOptions}
+                                  skipped={Boolean(picks[row.rowNumber]?.skip)}
+                                  value={picks[row.rowNumber]?.companyId ?? row.companyId ?? ""}
+                                  onChange={(value) => {
                                     setPicks((prev) => ({
                                       ...prev,
                                       [row.rowNumber]:
@@ -249,15 +340,7 @@ export function ErpPaymentsBulkUpdateModal({
                                           : { companyId: value || undefined },
                                     }));
                                   }}
-                                >
-                                  <option value="">Choose company…</option>
-                                  <option value="__skip__">Skip this row</option>
-                                  {companyOptions.map((company) => (
-                                    <option key={company.id} value={company.id}>
-                                      {company.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                />
                                 {row.action === "update" ? (
                                   <span className="text-[11px] text-muted-foreground">
                                     Applies to all {row.projectCount ?? 0}{" "}
