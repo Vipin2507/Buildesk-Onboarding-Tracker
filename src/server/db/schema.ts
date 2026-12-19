@@ -136,6 +136,7 @@ export const companyPaymentTransactions = sqliteTable(
     companyId: text("company_id")
       .notNull()
       .references(() => companies.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     amount: real("amount").notNull(),
     paidDate: text("paid_date").notNull(),
     note: text("note"),
@@ -145,6 +146,7 @@ export const companyPaymentTransactions = sqliteTable(
   },
   (t) => [
     index("company_payment_tx_company_idx").on(t.companyId),
+    index("company_payment_tx_project_idx").on(t.projectId),
     index("company_payment_tx_paid_date_idx").on(t.paidDate),
   ],
 );
@@ -157,6 +159,7 @@ export const companyPaymentInstallments = sqliteTable(
     companyId: text("company_id")
       .notNull()
       .references(() => companies.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     sequence: integer("sequence").notNull().default(1),
     label: text("label"),
     amount: real("amount").notNull(),
@@ -167,6 +170,7 @@ export const companyPaymentInstallments = sqliteTable(
   },
   (t) => [
     index("company_payment_inst_company_idx").on(t.companyId),
+    index("company_payment_inst_project_idx").on(t.projectId),
     index("company_payment_inst_due_idx").on(t.dueDate),
   ],
 );
@@ -831,6 +835,10 @@ export const projects = sqliteTable(
     totalTowers: integer("total_towers"),
     totalFloors: integer("total_floors"),
     agreementValue: integer("agreement_value"),
+    dealSize: real("deal_size"),
+    paymentReceived: real("payment_received"),
+    pendingAmount: real("pending_amount"),
+    paymentStatus: text("payment_status"),
     otherChargesJson: text("other_charges_json").notNull().default("[]"),
     customChargesJson: text("custom_charges_json").notNull().default("[]"),
     logoUrl: text("logo_url"),

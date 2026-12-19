@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 
 import type {
   CompanyPaymentHistoryEntry,
@@ -13,6 +13,8 @@ import type {
   CompanyPaymentsSnapshot,
   ErpCompanyPaymentListItem,
   ErpCompanyPaymentsSummary,
+  ErpProjectPaymentListItem,
+  ProjectPaymentsSnapshot,
 } from "@/types/company-payment";
 import { loadCompanies } from "@/server/api/mappers";
 import { ApiError, newId, nowIso } from "@/server/auth/session";
@@ -29,6 +31,7 @@ function mapTransaction(row: typeof t.companyPaymentTransactions.$inferSelect): 
   return {
     id: row.id,
     companyId: row.companyId,
+    projectId: row.projectId ?? undefined,
     amount: row.amount,
     paidDate: row.paidDate,
     note: row.note ?? undefined,
@@ -43,6 +46,7 @@ function mapInstallment(row: typeof t.companyPaymentInstallments.$inferSelect): 
   return {
     id: row.id,
     companyId: row.companyId,
+    projectId: row.projectId ?? undefined,
     sequence: row.sequence,
     label: row.label ?? undefined,
     amount: row.amount,
@@ -59,6 +63,59 @@ function requireCompany(companyId: string) {
   const row = db.select().from(t.companies).where(eq(t.companies.id, companyId)).get();
   if (!row) throw new ApiError(404, "Company not found");
   return row;
+}
+
+function requireProject(projectId: string) {
+  const db = getDb();
+  const row = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
+  if (!row) throw new ApiError(404, "Project not found");
+  return row;
+}
+
+function companyProjects(companyId: string) {
+  return getDb()
+    .select()
+    .from(t.projects)
+    .where(eq(t.projects.companyId, companyId))
+    .orderBy(asc(t.projects.name))
+    .all();
+}
+
+/** Existing company-only ledger rows move onto the project when the company has exactly one. */
+function attachLegacyPaymentsToSoleProject(companyId: string) {
+  const projects = companyProjects(companyId);
+  if (projects.length !== 1) return;
+  const projectId = projects[0].id;
+  const db = getDb();
+  const now = nowIso();
+  db.update(t.companyPaymentTransactions)
+    .set({ projectId, updatedAt: now })
+    .where(
+      and(
+        eq(t.companyPaymentTransactions.companyId, companyId),
+        isNull(t.companyPaymentTransactions.projectId),
+      ),
+    )
+    .run();
+  db.update(t.companyPaymentInstallments)
+    .set({ projectId, updatedAt: now })
+    .where(
+      and(
+        eq(t.companyPaymentInstallments.companyId, companyId),
+        isNull(t.companyPaymentInstallments.projectId),
+      ),
+    )
+    .run();
+}
+
+function projectDealSize(
+  project: typeof t.projects.$inferSelect,
+  company: typeof t.companies.$inferSelect,
+  projectCount: number,
+) {
+  if (project.dealSize != null) return num(project.dealSize);
+  if (projectCount === 1) return dealSizeFromCompany(company);
+  return num(project.agreementValue);
 }
 
 function dealSizeFromCompany(row: typeof t.companies.$inferSelect): number {
@@ -78,18 +135,81 @@ function derivePaymentStatus(received: number, dealSize: number): CompanyPayment
   return "Partially paid";
 }
 
+function syncProjectPaymentRollups(projectId: string) {
+  const db = getDb();
+  const project = requireProject(projectId);
+  const company = requireCompany(project.companyId);
+  const projects = companyProjects(project.companyId);
+  const txs = db
+    .select()
+    .from(t.companyPaymentTransactions)
+    .where(eq(t.companyPaymentTransactions.projectId, projectId))
+    .all();
+  const dealSize = projectDealSize(project, company, projects.length);
+  const ledgerReceived = txs.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const storedStatus = (project.paymentStatus as CompanyPaymentStatus | null) ?? null;
+  const received =
+    txs.length > 0
+      ? ledgerReceived
+      : storedStatus === "Fully paid"
+        ? dealSize
+        : num(project.paymentReceived);
+  const pending = Math.max(0, dealSize - received);
+  const status =
+    txs.length === 0 && storedStatus
+      ? storedStatus
+      : derivePaymentStatus(received, dealSize);
+  db.update(t.projects)
+    .set({
+      paymentReceived: received,
+      pendingAmount: pending,
+      paymentStatus: status,
+      updatedAt: nowIso(),
+    })
+    .where(eq(t.projects.id, projectId))
+    .run();
+  return { received, pending, status, dealSize };
+}
+
 function syncCompanyPaymentRollups(companyId: string) {
   const db = getDb();
+  attachLegacyPaymentsToSoleProject(companyId);
   const company = requireCompany(companyId);
+  const projects = companyProjects(companyId);
+  for (const project of projects) syncProjectPaymentRollups(project.id);
+  const freshProjects = companyProjects(companyId);
+
   const txs = db
     .select()
     .from(t.companyPaymentTransactions)
     .where(eq(t.companyPaymentTransactions.companyId, companyId))
     .all();
-  const received = txs.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
-  const dealSize = dealSizeFromCompany(company);
+  const dealSize =
+    freshProjects.length > 0
+      ? freshProjects.reduce(
+          (sum, project) => sum + projectDealSize(project, company, freshProjects.length),
+          0,
+        )
+      : dealSizeFromCompany(company);
+  const ledgerReceived = txs.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const received =
+    txs.length > 0 || freshProjects.length === 0
+      ? ledgerReceived
+      : freshProjects.reduce((sum, project) => sum + num(project.paymentReceived), 0);
   const pending = Math.max(0, dealSize - received);
-  const status = derivePaymentStatus(received, dealSize);
+  const projectStatuses = freshProjects.map((project) => project.paymentStatus);
+  const status =
+    txs.length === 0 && freshProjects.length > 0
+      ? projectStatuses.every((value) => value === "Fully paid")
+        ? "Fully paid"
+        : projectStatuses.some(
+              (value) => value === "Partially paid" || value === "Part payment subscription",
+            )
+          ? "Partially paid"
+          : projectStatuses.every((value) => value === "NA")
+            ? "NA"
+            : derivePaymentStatus(received, dealSize)
+      : derivePaymentStatus(received, dealSize);
   const now = nowIso();
 
   db.update(t.companies)
@@ -220,11 +340,58 @@ export function listCompanyPaymentInstallments(companyId: string): CompanyPaymen
   return rows.map(mapInstallment);
 }
 
+function listProjectPaymentRows(companyId: string): ErpProjectPaymentListItem[] {
+  const company = requireCompany(companyId);
+  attachLegacyPaymentsToSoleProject(companyId);
+  const projects = companyProjects(companyId);
+  const db = getDb();
+  const txs = db
+    .select()
+    .from(t.companyPaymentTransactions)
+    .where(eq(t.companyPaymentTransactions.companyId, companyId))
+    .all();
+  const installments = listCompanyPaymentInstallments(companyId);
+  attachLegacyPaymentsToSoleProject(companyId);
+
+  return projects.map((project) => {
+    const rollups = syncProjectPaymentRollups(project.id);
+    const projectTx = txs.filter((row) => row.projectId === project.id);
+    const projectInstallments = installments.filter((row) => row.projectId === project.id);
+    const due = computeInstallmentDueInfo(projectInstallments);
+    const collectionPercent =
+      rollups.dealSize > 0 ? Math.min(100, Math.round((rollups.received / rollups.dealSize) * 100)) : 0;
+    return {
+      projectId: project.id,
+      projectName: project.name,
+      companyId,
+      companyName: company.name,
+      status: project.status,
+      city: project.city || company.city,
+      dealSize: rollups.dealSize,
+      paymentReceived: rollups.received,
+      pendingAmount: rollups.pending,
+      paymentStatus: rollups.status,
+      nextDueDate: due.nextDueDate,
+      nextDueAmount: due.nextDueAmount,
+      overdueAmount: due.overdueAmount,
+      overdueInstallmentCount: due.overdueInstallmentCount,
+      dueBucket: due.dueBucket,
+      transactionCount: projectTx.length,
+      collectionPercent,
+    };
+  });
+}
+
 export function getCompanyPaymentsSnapshot(companyId: string): CompanyPaymentsSnapshot {
   const company = requireCompany(companyId);
+  attachLegacyPaymentsToSoleProject(companyId);
+  listCompanyPaymentTransactions(companyId);
+  listCompanyPaymentInstallments(companyId);
+  attachLegacyPaymentsToSoleProject(companyId);
   const transactions = listCompanyPaymentTransactions(companyId);
   const installments = listCompanyPaymentInstallments(companyId);
   const rollups = syncCompanyPaymentRollups(companyId);
+  const projects = listProjectPaymentRows(companyId);
 
   return {
     companyId,
@@ -236,11 +403,150 @@ export function getCompanyPaymentsSnapshot(companyId: string): CompanyPaymentsSn
     installmentCount: installments.length,
     transactions,
     installments,
+    projects,
+    unassignedTransactionCount: transactions.filter((tx) => !tx.projectId).length,
+    unassignedInstallmentCount: installments.filter((row) => !row.projectId).length,
   };
+}
+
+export function getProjectPaymentsSnapshot(projectId: string): ProjectPaymentsSnapshot {
+  const project = requireProject(projectId);
+  const company = requireCompany(project.companyId);
+  attachLegacyPaymentsToSoleProject(project.companyId);
+  listCompanyPaymentInstallments(project.companyId);
+  attachLegacyPaymentsToSoleProject(project.companyId);
+  const rollups = syncProjectPaymentRollups(projectId);
+  syncCompanyPaymentRollups(project.companyId);
+  const transactions = listCompanyPaymentTransactions(project.companyId).filter(
+    (tx) => tx.projectId === projectId,
+  );
+  const installments = listCompanyPaymentInstallments(project.companyId).filter(
+    (row) => row.projectId === projectId,
+  );
+  return {
+    projectId,
+    projectName: project.name,
+    companyId: project.companyId,
+    companyName: company.name,
+    dealSize: rollups.dealSize,
+    paymentReceived: rollups.received,
+    pendingAmount: rollups.pending,
+    paymentStatus: rollups.status,
+    installmentCount: installments.length,
+    transactions,
+    installments,
+  };
+}
+
+export type ErpPaymentsSheetApplyRow = {
+  companyId: string;
+  projectId?: string;
+  email?: string;
+  quantity?: number | null;
+  dealValue?: number | null;
+  dealValueWithGst?: number | null;
+  payableDeal?: number | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  paymentStatus?: CompanyPaymentStatus | null;
+};
+
+export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
+  const db = getDb();
+  const touched = new Set<string>();
+  let updatedProjects = 0;
+  let updatedCompanies = 0;
+
+  for (const row of rows) {
+    const company = requireCompany(row.companyId);
+    const now = nowIso();
+    if (row.projectId) {
+      const project = requireProject(row.projectId);
+      if (project.companyId !== company.id) {
+        throw new ApiError(400, "Project does not belong to this company");
+      }
+      const deal = row.payableDeal;
+      db.update(t.projects)
+        .set({
+          dealSize: deal ?? project.dealSize,
+          startDate: row.startDate || project.startDate,
+          paymentStatus: row.paymentStatus ?? project.paymentStatus,
+          paymentReceived:
+            row.paymentStatus === "Fully paid" && deal != null
+              ? deal
+              : project.paymentReceived,
+          units: row.quantity != null ? Math.round(row.quantity) : project.units,
+          updatedAt: now,
+        })
+        .where(eq(t.projects.id, project.id))
+        .run();
+      updatedProjects += 1;
+    }
+
+    const companySet: Record<string, unknown> = { updatedAt: now };
+    if (row.email?.trim()) companySet.email = row.email.trim();
+    if (row.quantity != null) companySet.usersPurchased = Math.round(row.quantity);
+    if (row.dealValue != null) {
+      companySet.dealSize = String(row.dealValue);
+      companySet.taxableAmount = String(row.dealValue);
+      companySet.totalCost = String(row.dealValue);
+    }
+    if (row.dealValueWithGst != null) companySet.amountWithGst = String(row.dealValueWithGst);
+    if (row.dealValue != null && row.dealValueWithGst != null) {
+      companySet.gstAmount = String(Math.max(0, row.dealValueWithGst - row.dealValue));
+    }
+    if (row.startDate) companySet.startDate = row.startDate;
+    if (row.endDate) {
+      companySet.endDate = row.endDate;
+      companySet.planExpiry = row.endDate;
+    }
+    if (row.paymentStatus) companySet.paymentStatus = row.paymentStatus;
+    db.update(t.companies).set(companySet).where(eq(t.companies.id, company.id)).run();
+    touched.add(company.id);
+  }
+
+  for (const companyId of touched) {
+    const projects = companyProjects(companyId);
+    if (projects.length > 1) {
+      const deal = projects.reduce((sum, project) => sum + num(project.dealSize), 0);
+      const quantity = rows
+        .filter((row) => row.companyId === companyId)
+        .reduce((sum, row) => sum + (row.quantity ?? 0), 0);
+      getDb()
+        .update(t.companies)
+        .set({
+          dealSize: String(deal),
+          amountWithGst: String(deal),
+          usersPurchased: quantity || undefined,
+          updatedAt: nowIso(),
+        })
+        .where(eq(t.companies.id, companyId))
+        .run();
+    }
+    syncCompanyPaymentRollups(companyId);
+    updatedCompanies += 1;
+  }
+
+  return { updatedCompanies, updatedProjects };
+}
+
+export function updateProjectDealSize(projectId: string, dealSize: number) {
+  const project = requireProject(projectId);
+  if (!Number.isFinite(dealSize) || dealSize < 0) {
+    throw new ApiError(400, "Deal size must be zero or more");
+  }
+  getDb()
+    .update(t.projects)
+    .set({ dealSize, updatedAt: nowIso() })
+    .where(eq(t.projects.id, projectId))
+    .run();
+  syncCompanyPaymentRollups(project.companyId);
+  return getProjectPaymentsSnapshot(projectId);
 }
 
 export function recordCompanyPaymentTransaction(input: {
   companyId: string;
+  projectId?: string;
   amount: number;
   paidDate: string;
   note?: string;
@@ -248,6 +554,10 @@ export function recordCompanyPaymentTransaction(input: {
   createdBy?: string;
 }): CompanyPaymentTransaction {
   requireCompany(input.companyId);
+  if (input.projectId) {
+    const project = requireProject(input.projectId);
+    if (project.companyId !== input.companyId) throw new ApiError(400, "Project does not belong to this company");
+  }
   const db = getDb();
   const id = newId();
   const now = nowIso();
@@ -255,6 +565,7 @@ export function recordCompanyPaymentTransaction(input: {
     .values({
       id,
       companyId: input.companyId,
+      projectId: input.projectId ?? null,
       amount: input.amount,
       paidDate: input.paidDate.slice(0, 10),
       note: input.note?.trim() || null,
@@ -326,6 +637,7 @@ export function deleteCompanyPaymentTransaction(id: string) {
 export function upsertCompanyPaymentInstallment(input: {
   id?: string;
   companyId: string;
+  projectId?: string;
   sequence?: number;
   label?: string;
   amount: number;
@@ -334,6 +646,10 @@ export function upsertCompanyPaymentInstallment(input: {
   notes?: string;
 }): CompanyPaymentInstallment {
   requireCompany(input.companyId);
+  if (input.projectId) {
+    const project = requireProject(input.projectId);
+    if (project.companyId !== input.companyId) throw new ApiError(400, "Project does not belong to this company");
+  }
   const db = getDb();
   const now = nowIso();
 
@@ -367,18 +683,20 @@ export function upsertCompanyPaymentInstallment(input: {
     return mapInstallment(row);
   }
 
-  const maxSeq = db
+  const scoped = db
     .select()
     .from(t.companyPaymentInstallments)
     .where(eq(t.companyPaymentInstallments.companyId, input.companyId))
     .all()
-    .reduce((max, row) => Math.max(max, row.sequence), 0);
+    .filter((row) => (input.projectId ? row.projectId === input.projectId : !row.projectId));
+  const maxSeq = scoped.reduce((max, row) => Math.max(max, row.sequence), 0);
   const id = newId();
   const sequence = input.sequence ?? maxSeq + 1;
   db.insert(t.companyPaymentInstallments)
     .values({
       id,
       companyId: input.companyId,
+      projectId: input.projectId ?? null,
       sequence,
       label: input.label?.trim() || `Installment ${sequence}`,
       amount: input.amount,
@@ -549,16 +867,21 @@ export function listErpCompanyPaymentSummaries(): {
   }
 
   const rows: ErpCompanyPaymentListItem[] = companies.map((c) => {
-    const dealSize = dealSizeFromCompanyRecord(c);
-    const paymentReceived = c.paymentReceived ?? 0;
-    const pendingAmount =
-      c.pendingAmount != null ? c.pendingAmount : Math.max(0, dealSize - paymentReceived);
-    const paymentStatus = c.paymentStatus ?? derivePaymentStatus(paymentReceived, dealSize);
+    const rollups = syncCompanyPaymentRollups(c.id);
+    const projects = listProjectPaymentRows(c.id);
+    const dealSize = rollups.dealSize;
+    const paymentReceived = rollups.received;
+    const pendingAmount = rollups.pending;
+    const paymentStatus = rollups.status;
     const collectionPercent =
       dealSize > 0 ? Math.min(100, Math.round((paymentReceived / dealSize) * 100)) : 0;
     const due = computeInstallmentDueInfo(
       installmentsByCompany.get(c.id) ?? [],
       c.installmentDueDate,
+    );
+    const unassignedTransactionCount = Math.max(
+      0,
+      (txCountByCompany.get(c.id) ?? 0) - projects.reduce((sum, project) => sum + project.transactionCount, 0),
     );
 
     return {
@@ -578,6 +901,9 @@ export function listErpCompanyPaymentSummaries(): {
       dueBucket: due.dueBucket,
       transactionCount: txCountByCompany.get(c.id) ?? 0,
       collectionPercent,
+      projectCount: projects.length,
+      projects,
+      unassignedTransactionCount,
     };
   });
 

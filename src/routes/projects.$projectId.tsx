@@ -24,6 +24,7 @@ import {
 import { ProgressBar } from "@/components/progress-bar";
 import { ProjectDocumentsPanel } from "@/components/project-documents-panel";
 import { ProjectFilesPanel } from "@/components/project-files-panel";
+import { ErpProjectPaymentLedger } from "@/components/erp/erp-project-payment-ledger";
 import { DatePickerField } from "@/components/date-picker-field";
 import { Button } from "@/components/ui/button";
 import { EntityNotFound } from "@/components/empty-state";
@@ -95,7 +96,7 @@ function stepForSection(sectionKey: string): number {
 
 const searchSchema = z.object({
   tab: z
-    .enum(["onboarding", "documents", "files"])
+    .enum(["onboarding", "documents", "files", "payments"])
     .or(z.literal("progress").transform(() => "onboarding" as const))
     .optional()
     .default("onboarding"),
@@ -252,6 +253,7 @@ function ProjectDetailPage() {
     { key: "onboarding", label: "Checklist Detail" },
     { key: "documents", label: "Documents" },
     { key: "files", label: "Files" },
+    { key: "payments", label: "Payments" },
   ] as const;
 
   function handleGoLive() {
@@ -974,6 +976,20 @@ function ProjectDetailPage() {
           <ProjectFilesPanel projectId={projectId} />
         </motion.div>
       )}
+
+      {tab === "payments" && project ? (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: TICKET_EASE }}
+        >
+          <ErpProjectPaymentLedger
+            companyId={project.companyId}
+            projectId={project.id}
+            title={project.name}
+          />
+        </motion.div>
+      ) : null}
 
       <EntityFormModal
         open={!!phaseDialog}

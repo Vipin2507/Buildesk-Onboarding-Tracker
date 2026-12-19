@@ -39,6 +39,24 @@ export function buildErpPaymentsCsv(rows: ErpCompanyPaymentListItem[]): string {
         csvEscape(r.transactionCount),
       ].join(","),
     );
+    for (const project of r.projects ?? []) {
+      lines.push(
+        [
+          csvEscape(`${r.companyName} / ${project.projectName}`),
+          csvEscape(project.city),
+          csvEscape("Project"),
+          csvEscape(project.dealSize),
+          csvEscape(project.paymentReceived),
+          csvEscape(project.pendingAmount),
+          csvEscape(project.collectionPercent),
+          csvEscape(project.paymentStatus),
+          csvEscape(project.nextDueDate),
+          csvEscape(project.nextDueAmount),
+          csvEscape(project.overdueAmount),
+          csvEscape(project.transactionCount),
+        ].join(","),
+      );
+    }
   }
   return lines.join("\n");
 }

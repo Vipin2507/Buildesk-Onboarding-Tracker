@@ -24,6 +24,10 @@ const PROJECT_COLUMNS = [
   { name: "custom_charges_json", ddl: "TEXT NOT NULL DEFAULT '[]'" },
   { name: "logo_url", ddl: "TEXT" },
   { name: "start_date", ddl: "TEXT" },
+  { name: "deal_size", ddl: "REAL" },
+  { name: "payment_received", ddl: "REAL" },
+  { name: "pending_amount", ddl: "REAL" },
+  { name: "payment_status", ddl: "TEXT" },
 ];
 
 const dbPath = resolveDbPath();
@@ -1477,6 +1481,7 @@ if (!tableExists("company_payment_transactions")) {
     CREATE TABLE company_payment_transactions (
       id TEXT PRIMARY KEY NOT NULL,
       company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
       amount REAL NOT NULL,
       paid_date TEXT NOT NULL,
       note TEXT,
@@ -1486,6 +1491,7 @@ if (!tableExists("company_payment_transactions")) {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS company_payment_tx_company_idx ON company_payment_transactions(company_id);
+    CREATE INDEX IF NOT EXISTS company_payment_tx_project_idx ON company_payment_transactions(project_id);
     CREATE INDEX IF NOT EXISTS company_payment_tx_paid_date_idx ON company_payment_transactions(paid_date);
   `);
   console.log("+ CREATE TABLE company_payment_transactions");
@@ -1496,6 +1502,7 @@ if (!tableExists("company_payment_installments")) {
     CREATE TABLE company_payment_installments (
       id TEXT PRIMARY KEY NOT NULL,
       company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
       sequence INTEGER NOT NULL DEFAULT 1,
       label TEXT,
       amount REAL NOT NULL,
@@ -1506,9 +1513,28 @@ if (!tableExists("company_payment_installments")) {
       updated_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS company_payment_inst_company_idx ON company_payment_installments(company_id);
+    CREATE INDEX IF NOT EXISTS company_payment_inst_project_idx ON company_payment_installments(project_id);
     CREATE INDEX IF NOT EXISTS company_payment_inst_due_idx ON company_payment_installments(due_date);
   `);
   console.log("+ CREATE TABLE company_payment_installments");
+}
+
+if (tableExists("company_payment_transactions")) {
+  const cols = existingColumns("company_payment_transactions");
+  if (!cols.has("project_id")) {
+    sqlite.exec(`ALTER TABLE company_payment_transactions ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL`);
+    console.log("+ company_payment_transactions.project_id");
+  }
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS company_payment_tx_project_idx ON company_payment_transactions(project_id)`);
+}
+
+if (tableExists("company_payment_installments")) {
+  const cols = existingColumns("company_payment_installments");
+  if (!cols.has("project_id")) {
+    sqlite.exec(`ALTER TABLE company_payment_installments ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL`);
+    console.log("+ company_payment_installments.project_id");
+  }
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS company_payment_inst_project_idx ON company_payment_installments(project_id)`);
 }
 
 if (!tableExists("crm_usage_days")) {

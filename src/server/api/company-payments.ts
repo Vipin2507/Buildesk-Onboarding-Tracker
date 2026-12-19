@@ -3,14 +3,17 @@ import { z } from "zod";
 
 import { requirePermission } from "@/server/auth/permissions";
 import { requireUser } from "@/server/auth/session";
-import { logActivity } from "@/server/api/mappers";
+import { loadCompanies, loadProjects, logActivity } from "@/server/api/mappers";
 import {
   deleteCompanyPaymentInstallment,
   deleteCompanyPaymentTransaction,
   getCompanyPaymentsSnapshot,
+  getProjectPaymentsSnapshot,
   listErpCompanyPaymentSummaries,
   recordCompanyPaymentTransaction,
   updateCompanyPaymentTransaction,
+  applyErpPaymentsSheetBatch,
+  updateProjectDealSize,
   upsertCompanyPaymentInstallment,
 } from "@/server/lib/company-payments";
 import { COMPANY_PAYMENT_INSTALLMENT_STATUSES } from "@/types/company-payment";
@@ -34,11 +37,73 @@ export const listErpCompanyPayments = createServerFn({ method: "GET" }).handler(
   return listErpCompanyPaymentSummaries();
 });
 
+export const getProjectPayments = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => z.object({ projectId: z.string().min(1) }).parse(data))
+  .handler(async ({ data }) => {
+    requireUser();
+    return getProjectPaymentsSnapshot(data.projectId);
+  });
+
+export const applyErpPaymentsSheet = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        rows: z
+          .array(
+            z.object({
+              companyId: z.string().min(1),
+              projectId: z.string().min(1).optional(),
+              email: z.string().max(200).optional(),
+              quantity: z.number().nullable().optional(),
+              dealValue: z.number().nullable().optional(),
+              dealValueWithGst: z.number().nullable().optional(),
+              payableDeal: z.number().nullable().optional(),
+              startDate: z.string().nullable().optional(),
+              endDate: z.string().nullable().optional(),
+              paymentStatus: z
+                .enum(["NA", "Fully paid", "Partially paid", "Pending", "Part payment subscription"])
+                .nullable()
+                .optional(),
+            }),
+          )
+          .min(1)
+          .max(1000),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePermission("manageCompanies");
+    const result = applyErpPaymentsSheetBatch(data.rows);
+    logActivity({
+      who: user.name,
+      what: `Bulk updated ERP payments for ${result.updatedCompanies} companies and ${result.updatedProjects} projects`,
+      kind: "info",
+    });
+    return { ...result, companies: loadCompanies(), projects: loadProjects() };
+  });
+
+export const updateProjectPaymentDeal = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ projectId: z.string().min(1), dealSize: z.number().min(0) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePermission("manageCompanies");
+    const snapshot = updateProjectDealSize(data.projectId, data.dealSize);
+    logActivity({
+      who: user.name,
+      what: `Updated ERP project deal size to ₹${data.dealSize.toLocaleString("en-IN")}`,
+      kind: "info",
+      companyId: snapshot.companyId,
+    });
+    return { snapshot, companySnapshot: getCompanyPaymentsSnapshot(snapshot.companyId) };
+  });
+
 export const recordCompanyPayment = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
     z
       .object({
         companyId: z.string().min(1),
+        projectId: z.string().min(1).optional(),
         amount: z.number().positive(),
         paidDate: z.string().min(1),
         note: z.string().max(2000).optional(),
@@ -58,7 +123,11 @@ export const recordCompanyPayment = createServerFn({ method: "POST" })
       kind: "success",
       companyId: data.companyId,
     });
-    return { transaction: tx, snapshot: getCompanyPaymentsSnapshot(data.companyId) };
+    return {
+      transaction: tx,
+      snapshot: getCompanyPaymentsSnapshot(data.companyId),
+      projectSnapshot: data.projectId ? getProjectPaymentsSnapshot(data.projectId) : undefined,
+    };
   });
 
 export const updateCompanyPayment = createServerFn({ method: "POST" })
@@ -82,7 +151,11 @@ export const updateCompanyPayment = createServerFn({ method: "POST" })
       kind: "info",
       companyId: tx.companyId,
     });
-    return { transaction: tx, snapshot: getCompanyPaymentsSnapshot(tx.companyId) };
+    return {
+      transaction: tx,
+      snapshot: getCompanyPaymentsSnapshot(tx.companyId),
+      projectSnapshot: tx.projectId ? getProjectPaymentsSnapshot(tx.projectId) : undefined,
+    };
   });
 
 export const deleteCompanyPayment = createServerFn({ method: "POST" })
@@ -96,7 +169,10 @@ export const deleteCompanyPayment = createServerFn({ method: "POST" })
       kind: "warning",
       companyId: result.companyId,
     });
-    return { ...result, snapshot: getCompanyPaymentsSnapshot(result.companyId) };
+    return {
+      ...result,
+      snapshot: getCompanyPaymentsSnapshot(result.companyId),
+    };
   });
 
 export const upsertCompanyPaymentInstallmentApi = createServerFn({ method: "POST" })
@@ -105,6 +181,7 @@ export const upsertCompanyPaymentInstallmentApi = createServerFn({ method: "POST
       .object({
         id: z.string().min(1).optional(),
         companyId: z.string().min(1),
+        projectId: z.string().min(1).optional(),
         sequence: z.number().int().positive().optional(),
         label: z.string().max(120).optional(),
         amount: z.number().positive(),
@@ -123,7 +200,11 @@ export const upsertCompanyPaymentInstallmentApi = createServerFn({ method: "POST
       kind: "info",
       companyId: data.companyId,
     });
-    return { installment, snapshot: getCompanyPaymentsSnapshot(data.companyId) };
+    return {
+      installment,
+      snapshot: getCompanyPaymentsSnapshot(data.companyId),
+      projectSnapshot: data.projectId ? getProjectPaymentsSnapshot(data.projectId) : undefined,
+    };
   });
 
 export const deleteCompanyPaymentInstallmentApi = createServerFn({ method: "POST" })

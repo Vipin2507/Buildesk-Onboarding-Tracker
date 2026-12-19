@@ -45,6 +45,10 @@ export type Project = Timestamps & {
   totalTowers?: number;
   totalFloors?: number;
   agreementValue?: number;
+  dealSize?: number;
+  paymentReceived?: number;
+  pendingAmount?: number;
+  paymentStatus?: string;
   otherCharges?: ProjectOtherChargeKey[];
   customCharges?: string[];
   logoUrl?: string;

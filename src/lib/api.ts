@@ -251,7 +251,10 @@ export { importCrmSeatSheets, listCrmSeatSheets } from "@/server/api/crm-seat-sh
 
 export {
   getCompanyPayments,
+  getProjectPayments,
   listErpCompanyPayments,
+  updateProjectPaymentDeal,
+  applyErpPaymentsSheet,
   recordCompanyPayment,
   updateCompanyPayment,
   deleteCompanyPayment,

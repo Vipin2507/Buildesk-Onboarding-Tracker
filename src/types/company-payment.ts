@@ -30,6 +30,7 @@ export const COMPANY_PAYMENT_INSTALLMENT_STATUSES: CompanyPaymentInstallmentStat
 export type CompanyPaymentTransaction = Timestamps & {
   id: string;
   companyId: string;
+  projectId?: string;
   amount: number;
   paidDate: string;
   note?: string;
@@ -40,6 +41,7 @@ export type CompanyPaymentTransaction = Timestamps & {
 export type CompanyPaymentInstallment = Timestamps & {
   id: string;
   companyId: string;
+  projectId?: string;
   sequence: number;
   label?: string;
   amount: number;
@@ -49,6 +51,23 @@ export type CompanyPaymentInstallment = Timestamps & {
 };
 
 export type CompanyPaymentsSnapshot = {
+  companyId: string;
+  companyName: string;
+  dealSize: number;
+  paymentReceived: number;
+  pendingAmount: number;
+  paymentStatus: CompanyPaymentStatus;
+  installmentCount: number;
+  transactions: CompanyPaymentTransaction[];
+  installments: CompanyPaymentInstallment[];
+  projects: ErpProjectPaymentListItem[];
+  unassignedTransactionCount: number;
+  unassignedInstallmentCount: number;
+};
+
+export type ProjectPaymentsSnapshot = {
+  projectId: string;
+  projectName: string;
   companyId: string;
   companyName: string;
   dealSize: number;
@@ -81,6 +100,29 @@ export type ErpCompanyPaymentListItem = {
   /** @deprecated Prefer nextDueDate from installments. */
   installmentDueDate?: string;
   /** Earliest unpaid installment due date (YYYY-MM-DD). */
+  nextDueDate?: string;
+  nextDueAmount?: number;
+  overdueAmount: number;
+  overdueInstallmentCount: number;
+  dueBucket: ErpPaymentDueBucket;
+  transactionCount: number;
+  collectionPercent: number;
+  projectCount: number;
+  projects: ErpProjectPaymentListItem[];
+  unassignedTransactionCount: number;
+};
+
+export type ErpProjectPaymentListItem = {
+  projectId: string;
+  projectName: string;
+  companyId: string;
+  companyName: string;
+  status: string;
+  city: string;
+  dealSize: number;
+  paymentReceived: number;
+  pendingAmount: number;
+  paymentStatus: CompanyPaymentStatus;
   nextDueDate?: string;
   nextDueAmount?: number;
   overdueAmount: number;

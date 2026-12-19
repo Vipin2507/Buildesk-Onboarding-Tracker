@@ -4,8 +4,10 @@ import {
   deleteCompanyPayment,
   deleteCompanyPaymentInstallmentApi,
   getCompanyPayments,
+  getProjectPayments,
   recordCompanyPayment,
   updateCompanyPayment,
+  updateProjectPaymentDeal,
   upsertCompanyPaymentInstallmentApi,
 } from "@/lib/api";
 import { erpPaymentsKeys } from "@/hooks/use-erp-payments";
@@ -15,7 +17,14 @@ import { useCompanyStore } from "@/stores/useCompanyStore";
 export const companyPaymentsKeys = {
   all: ["company-payments"] as const,
   detail: (companyId: string) => [...companyPaymentsKeys.all, companyId] as const,
+  project: (projectId: string) => [...companyPaymentsKeys.all, "project", projectId] as const,
 };
+
+function invalidatePaymentQueries(queryClient: ReturnType<typeof useQueryClient>, companyId: string) {
+  void queryClient.invalidateQueries({ queryKey: companyPaymentsKeys.detail(companyId) });
+  void queryClient.invalidateQueries({ queryKey: companyPaymentsKeys.all });
+  void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
+}
 
 function applySnapshotRollups(
   companyId: string,
@@ -58,11 +67,12 @@ export function useRecordCompanyPayment(companyId: string) {
       paidDate: string;
       note?: string;
       method?: string;
+      projectId?: string;
     }) => recordCompanyPayment({ data: { companyId, ...input } }),
     onSuccess: (result) => {
       queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
       applySnapshotRollups(companyId, result.snapshot);
-      void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
+      invalidatePaymentQueries(queryClient, companyId);
     },
   });
 }
@@ -80,7 +90,7 @@ export function useUpdateCompanyPayment(companyId: string) {
     onSuccess: (result) => {
       queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
       applySnapshotRollups(companyId, result.snapshot);
-      void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
+      invalidatePaymentQueries(queryClient, companyId);
     },
   });
 }
@@ -92,7 +102,7 @@ export function useDeleteCompanyPayment(companyId: string) {
     onSuccess: (result) => {
       queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
       applySnapshotRollups(companyId, result.snapshot);
-      void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
+      invalidatePaymentQueries(queryClient, companyId);
     },
   });
 }
@@ -108,11 +118,12 @@ export function useUpsertCompanyPaymentInstallment(companyId: string) {
       dueDate: string;
       status?: CompanyPaymentInstallmentStatus;
       notes?: string;
+      projectId?: string;
     }) => upsertCompanyPaymentInstallmentApi({ data: { companyId, ...input } }),
     onSuccess: (result) => {
       queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
       applySnapshotRollups(companyId, result.snapshot);
-      void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
+      invalidatePaymentQueries(queryClient, companyId);
     },
   });
 }
@@ -124,7 +135,29 @@ export function useDeleteCompanyPaymentInstallment(companyId: string) {
     onSuccess: (result) => {
       queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
       applySnapshotRollups(companyId, result.snapshot);
-      void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
+      invalidatePaymentQueries(queryClient, companyId);
+    },
+  });
+}
+
+export function useProjectPayments(projectId: string, enabled = true) {
+  return useQuery({
+    queryKey: companyPaymentsKeys.project(projectId),
+    queryFn: () => getProjectPayments({ data: { projectId } }),
+    enabled: enabled && !!projectId,
+    staleTime: 10_000,
+  });
+}
+
+export function useUpdateProjectDealSize(projectId: string, companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (dealSize: number) => updateProjectPaymentDeal({ data: { projectId, dealSize } }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(companyPaymentsKeys.project(projectId), result.snapshot);
+      queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.companySnapshot);
+      applySnapshotRollups(companyId, result.companySnapshot);
+      invalidatePaymentQueries(queryClient, companyId);
     },
   });
 }
