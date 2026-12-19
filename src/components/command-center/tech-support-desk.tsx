@@ -1,4 +1,16 @@
-import { Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  pointerWithin,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import { Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import { Eye, Kanban, LifeBuoy, List, Plus, Search } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -64,6 +76,103 @@ const SOURCE_CHIPS = [
 type KpiFilterId = "all" | "open" | "critical" | "resolved";
 type SourceId = (typeof SOURCE_CHIPS)[number]["id"];
 
+type BoardTicket = {
+  id: string;
+  title: string;
+  priority: TicketPriority;
+  sourceLabel: string;
+  clientLabel: string;
+};
+
+function TechBoardCard({
+  ticket,
+  overlay,
+  onOpen,
+}: {
+  ticket: BoardTicket;
+  overlay?: boolean;
+  onOpen?: (ticketId: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen?.(ticket.id)}
+      className={cn(
+        "block w-full cursor-grab rounded-lg border border-border/70 bg-background p-2.5 text-left transition-colors active:cursor-grabbing",
+        overlay
+          ? "shadow-lg ring-1 ring-primary/30"
+          : "hover:border-primary/40 hover:bg-primary/[0.03]",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-semibold text-primary">{ticket.id}</span>
+        <span className="text-[10px] font-semibold text-muted-foreground">{ticket.sourceLabel}</span>
+      </div>
+      <div className="mt-0.5 text-xs font-medium leading-snug">{ticket.title}</div>
+      <div className="mt-1 truncate text-[10px] text-muted-foreground">{ticket.clientLabel}</div>
+      <div className="mt-2 flex items-center gap-1.5">
+        <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
+        <span className="text-[10px] text-muted-foreground">{ticket.priority}</span>
+      </div>
+    </button>
+  );
+}
+
+function TechBoardDraggable({
+  ticket,
+  onOpen,
+}: {
+  ticket: BoardTicket;
+  onOpen: (ticketId: string) => void;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: ticket.id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn("touch-none", isDragging && "opacity-40")}
+      {...listeners}
+      {...attributes}
+    >
+      <TechBoardCard ticket={ticket} onOpen={onOpen} />
+    </div>
+  );
+}
+
+function TechBoardColumn({
+  status,
+  tickets,
+  onOpen,
+}: {
+  status: TicketStatus;
+  tickets: BoardTicket[];
+  onOpen: (ticketId: string) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: status });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "rounded-xl border border-border/80 bg-card p-2 shadow-sm transition-colors",
+        isOver && "border-primary/50 bg-primary/[0.06]",
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold", supportStatusPill(status))}>
+          {status}
+        </span>
+        <span className="text-[10px] tabular-nums text-muted-foreground">{tickets.length}</span>
+      </div>
+      <div className="min-h-28 space-y-1.5">
+        {tickets.length === 0 ? (
+          <p className="py-4 text-center text-[10px] text-muted-foreground">Empty</p>
+        ) : (
+          tickets.map((ticket) => <TechBoardDraggable key={ticket.id} ticket={ticket} onOpen={onOpen} />)
+        )}
+      </div>
+    </div>
+  );
+}
+
 function matchesKpi(ticket: Ticket, kpiFilter: KpiFilterId) {
   if (kpiFilter === "open") return isTicketOpen(ticket);
   if (kpiFilter === "critical") return ticket.priority === "Critical" && isTicketOpen(ticket);
@@ -104,6 +213,8 @@ function TechSupportDeskPage() {
   const currentUser = useAuthStore((s) => s.user);
 
   const [view, setView] = useState<"board" | "list">("list");
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({
     source: "erp" as "erp" | "crm",
@@ -213,6 +324,36 @@ function TechSupportDeskPage() {
   function openTicket(ticketId: string) {
     void navigate({ to: "/admin/support/$ticketId", params: { ticketId } });
   }
+
+  function onBoardDragStart(event: DragStartEvent) {
+    setDraggingId(String(event.active.id));
+  }
+
+  function onBoardDragEnd(event: DragEndEvent) {
+    setDraggingId(null);
+    const ticketId = String(event.active.id);
+    const nextStatus = event.over ? String(event.over.id) : "";
+    if (!(TICKET_KANBAN_COLUMNS as readonly string[]).includes(nextStatus)) return;
+    const ticket = displayRows.find((row) => row.id === ticketId);
+    if (!ticket || ticket.status === nextStatus) return;
+    updateTicket(ticketId, { status: nextStatus as TicketStatus });
+    toast.success(`${ticket.id} moved to ${nextStatus}`);
+  }
+
+  function onBoardDragCancel() {
+    setDraggingId(null);
+  }
+
+  const draggingTicket = draggingId ? displayRows.find((row) => row.id === draggingId) : undefined;
+  const boardColumns = TICKET_KANBAN_COLUMNS.filter(
+    (status) =>
+      status === "Open" ||
+      status === "In Progress" ||
+      status === "Pending" ||
+      status === "Resolved" ||
+      status === "Closed" ||
+      displayRows.some((row) => row.status === status),
+  );
 
   function createTicket() {
     if (!form.clientId || form.title.trim().length < 3) {
@@ -566,54 +707,27 @@ function TechSupportDeskPage() {
             />
           </motion.div>
         ) : (
-          <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
-            {TICKET_KANBAN_COLUMNS.filter(
-              (status) =>
-                status === "Open" ||
-                status === "In Progress" ||
-                status === "Pending" ||
-                status === "Resolved" ||
-                status === "Closed" ||
-                displayRows.some((row) => row.status === status),
-            ).map((status) => {
-              const col = displayRows.filter((ticket) => ticket.status === status);
-              return (
-                <div key={status} className="rounded-xl border border-border/80 bg-card p-2 shadow-sm">
-                  <div className="mb-2 flex items-center justify-between gap-2 px-1">
-                    <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold", supportStatusPill(status))}>
-                      {status}
-                    </span>
-                    <span className="text-[10px] tabular-nums text-muted-foreground">{col.length}</span>
-                  </div>
-                  <div className="space-y-1.5">
-                    {col.length === 0 ? (
-                      <p className="py-4 text-center text-[10px] text-muted-foreground">Empty</p>
-                    ) : (
-                      col.map((ticket) => (
-                        <Link
-                          key={ticket.id}
-                          to="/admin/support/$ticketId"
-                          params={{ ticketId: ticket.id }}
-                          className="block rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-semibold text-primary">{ticket.id}</span>
-                            <span className="text-[10px] font-semibold text-muted-foreground">{ticket.sourceLabel}</span>
-                          </div>
-                          <div className="mt-0.5 text-xs font-medium leading-snug">{ticket.title}</div>
-                          <div className="mt-1 truncate text-[10px] text-muted-foreground">{ticket.clientLabel}</div>
-                          <div className="mt-2 flex items-center gap-1.5">
-                            <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
-                            <span className="text-[10px] text-muted-foreground">{ticket.priority}</span>
-                          </div>
-                        </Link>
-                      ))
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={pointerWithin}
+            onDragStart={onBoardDragStart}
+            onDragEnd={onBoardDragEnd}
+            onDragCancel={onBoardDragCancel}
+          >
+            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-5">
+              {boardColumns.map((status) => (
+                <TechBoardColumn
+                  key={status}
+                  status={status}
+                  tickets={displayRows.filter((ticket) => ticket.status === status)}
+                  onOpen={openTicket}
+                />
+              ))}
+            </div>
+            <DragOverlay>
+              {draggingTicket ? <TechBoardCard ticket={draggingTicket} overlay /> : null}
+            </DragOverlay>
+          </DndContext>
         )}
       </div>
 
