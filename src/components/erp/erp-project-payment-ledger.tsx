@@ -1,13 +1,13 @@
 import { Link } from "@tanstack/react-router";
-import { Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { CalendarClock, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { DatePickerField } from "@/components/date-picker-field";
 import { ConfirmDeleteDialog, EntityFormModal } from "@/components/entity-form-modal";
 import { EmptyState } from "@/components/empty-state";
+import { erpPayStatusClass } from "@/components/erp/erp-payments-visual";
 import { Pill } from "@/components/status-pill";
-import { Button } from "@/components/ui/button";
 import {
   useCompanyPayments,
   useDeleteCompanyPayment,
@@ -33,13 +33,6 @@ function installmentTone(status: CompanyPaymentInstallmentStatus) {
   if (status === "overdue") return "danger" as const;
   if (status === "waived") return "muted" as const;
   return "warning" as const;
-}
-
-function paymentTone(status?: string) {
-  if (status === "Fully paid") return "success" as const;
-  if (status === "Partially paid" || status === "Part payment subscription") return "warning" as const;
-  if (status === "Pending") return "danger" as const;
-  return "muted" as const;
 }
 
 export function ErpProjectPaymentLedger({
@@ -227,10 +220,10 @@ export function ErpProjectPaymentLedger({
     }
   }
 
-  if (isLoading) return <p className="px-3 py-3 text-xs text-muted-foreground">Loading project payments…</p>;
+  if (isLoading) return <p className="erp-pay-ledger erp-pay-empty">Loading project payments…</p>;
   if (isError || !data) {
     return (
-      <div className="px-3 py-3">
+      <div className="erp-pay-ledger">
         <EmptyState
           title="Could not load payments"
           description="Try again. This ledger is separate from CRM payments."
@@ -242,128 +235,152 @@ export function ErpProjectPaymentLedger({
   }
 
   return (
-    <div className="space-y-3 px-3 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <div className="erp-pay-ledger">
+      <div className="erp-pay-ledger-head">
         <div>
-          <div className="text-sm font-semibold">{title}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="tabular-nums">Deal {formatInr(data.dealSize)}</span>
-            <span className="tabular-nums">Received {formatInr(data.paymentReceived)}</span>
-            <span className="tabular-nums">Pending {formatInr(data.pendingAmount)}</span>
-            <Pill tone={paymentTone(data.paymentStatus)}>{data.paymentStatus}</Pill>
+          <div className="erp-pay-ledger-title">{title}</div>
+          <div className="erp-pay-ledger-pills">
+            <span className="erp-pay-chip">Deal {formatInr(data.dealSize)}</span>
+            <span className="erp-pay-chip">Received {formatInr(data.paymentReceived)}</span>
+            <span className="erp-pay-chip">Pending {formatInr(data.pendingAmount)}</span>
+            <span className={erpPayStatusClass(data.paymentStatus)}>{data.paymentStatus}</span>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="erp-pay-ledger-actions">
           {projectId ? (
-            <Button size="sm" variant="outline" className="h-8 text-xs" asChild>
-              <Link to="/projects/$projectId" params={{ projectId }} search={{ tab: "payments" }}>
-                Open project
-              </Link>
-            </Button>
-          ) : null}
-          <Button size="sm" variant="outline" className="h-8 text-xs" asChild>
-            <Link to="/companies/$companyId" params={{ companyId }} search={{ tab: "Payments" }}>
-              Company payments
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId }}
+              search={{ tab: "payments" }}
+              className="erp-pay-linkbtn"
+            >
+              Open project
             </Link>
-          </Button>
+          ) : null}
+          <Link
+            to="/companies/$companyId"
+            params={{ companyId }}
+            search={{ tab: "Payments" }}
+            className="erp-pay-linkbtn"
+          >
+            Company payments
+          </Link>
           {canManage && projectId ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 text-xs"
+            <button
+              type="button"
+              className="erp-pay-linkbtn"
               onClick={() => {
                 setDealValue(String(data.dealSize || ""));
                 setDealOpen(true);
               }}
             >
               Edit deal
-            </Button>
+            </button>
           ) : null}
         </div>
       </div>
 
-      <section className="rounded-xl border border-border/80 bg-card p-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold">Installment schedule</h3>
-          {canManage ? (
-            <Button size="sm" className="h-7 gap-1 text-xs" onClick={openCreateInstallment}>
-              <Plus className="h-3.5 w-3.5" />
-              Add installment
-            </Button>
-          ) : null}
-        </div>
-        {data.installments.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No installments on this ledger yet.</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {data.installments.map((row) => (
-              <li key={row.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-medium">{row.label || `Installment ${row.sequence}`}</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Due {formatDate(row.dueDate)} · {formatInr(row.amount)}
+      <div className="erp-pay-ledger-grid">
+        <section className="erp-pay-panel">
+          <div className="erp-pay-panel-head">
+            <h3>Installment schedule</h3>
+            {canManage ? (
+              <button type="button" className="erp-pay-cta" onClick={openCreateInstallment}>
+                <Plus className="h-3.5 w-3.5" />
+                Add installment
+              </button>
+            ) : null}
+          </div>
+          {data.installments.length === 0 ? (
+            <div className="erp-pay-empty">
+              <CalendarClock className="h-4 w-4" />
+              No installments on this ledger yet.
+            </div>
+          ) : (
+            <ul>
+              {data.installments.map((row) => (
+                <li key={row.id} className="erp-pay-item">
+                  <div className="min-w-0 flex-1">
+                    <strong>{row.label || `Installment ${row.sequence}`}</strong>
+                    <div>
+                      <span>
+                        Due {formatDate(row.dueDate)} · {formatInr(row.amount)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <Pill tone={installmentTone(row.status)}>{row.status}</Pill>
-                {canManage ? (
-                  <>
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEditInstallment(row)}>
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setDeleteInstallmentId(row.id)}>
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </Button>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  <Pill tone={installmentTone(row.status)}>{row.status}</Pill>
+                  {canManage ? (
+                    <>
+                      <button type="button" className="erp-pay-iconbtn" onClick={() => openEditInstallment(row)} aria-label="Edit installment">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        className="erp-pay-iconbtn is-danger"
+                        onClick={() => setDeleteInstallmentId(row.id)}
+                        aria-label="Delete installment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-      <section className="rounded-xl border border-border/80 bg-card p-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-xs font-semibold">
-            <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
-            Payment history
-          </h3>
-          {canManage ? (
-            <Button size="sm" className="h-7 gap-1 text-xs" onClick={openCreatePayment}>
-              <Plus className="h-3.5 w-3.5" />
-              Record payment
-            </Button>
-          ) : null}
-        </div>
-        {data.transactions.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No payments recorded on this ledger yet.</p>
-        ) : (
-          <ul className="space-y-1.5">
-            {data.transactions.map((tx) => (
-              <li key={tx.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-2">
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold tabular-nums">{formatInr(tx.amount)}</div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {formatDate(tx.paidDate)}
-                    {tx.method ? ` · ${tx.method}` : ""}
-                    {tx.createdBy ? ` · ${tx.createdBy}` : ""}
+        <section className="erp-pay-panel">
+          <div className="erp-pay-panel-head">
+            <h3>Payment history</h3>
+            {canManage ? (
+              <button type="button" className="erp-pay-cta" onClick={openCreatePayment}>
+                <Plus className="h-3.5 w-3.5" />
+                Record payment
+              </button>
+            ) : null}
+          </div>
+          {data.transactions.length === 0 ? (
+            <div className="erp-pay-empty">
+              <Wallet className="h-4 w-4" />
+              No payments recorded on this ledger yet.
+            </div>
+          ) : (
+            <ul>
+              {data.transactions.map((tx) => (
+                <li key={tx.id} className="erp-pay-item">
+                  <div className="min-w-0 flex-1">
+                    <strong className="tabular-nums">{formatInr(tx.amount)}</strong>
+                    <div>
+                      <span>
+                        {formatDate(tx.paidDate)}
+                        {tx.method ? ` · ${tx.method}` : ""}
+                        {tx.createdBy ? ` · ${tx.createdBy}` : ""}
+                      </span>
+                    </div>
+                    {tx.note ? <div className="truncate"><span>{tx.note}</span></div> : null}
                   </div>
-                  {tx.note ? <div className="truncate text-[11px] text-muted-foreground">{tx.note}</div> : null}
-                </div>
-                {canManage ? (
-                  <>
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEditPayment(tx)}>
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setDeletePaymentId(tx.id)}>
-                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </Button>
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                  {canManage ? (
+                    <>
+                      <button type="button" className="erp-pay-iconbtn" onClick={() => openEditPayment(tx)} aria-label="Edit payment">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        className="erp-pay-iconbtn is-danger"
+                        onClick={() => setDeletePaymentId(tx.id)}
+                        aria-label="Delete payment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
 
       <EntityFormModal
         open={paymentOpen}

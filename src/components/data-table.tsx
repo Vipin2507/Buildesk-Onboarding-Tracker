@@ -74,6 +74,7 @@ export function DataTable<T>({
   flush = false,
   getRowClassName,
   layout = "auto",
+  expandDuration,
 }: {
   data: T[];
   columns: {
@@ -118,6 +119,8 @@ export function DataTable<T>({
   getRowClassName?: (row: T) => string | undefined;
   /** `fixed` keeps percentage column widths from stretching short values. */
   layout?: "auto" | "fixed";
+  /** Accordion duration in seconds for expanded rows. */
+  expandDuration?: number;
 }) {
   const isMobile = useIsMobile();
   const [internalSearch, setInternalSearch] = useState("");
@@ -341,7 +344,7 @@ export function DataTable<T>({
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.24, ease }}
+                      transition={{ duration: expandDuration ?? 0.24, ease }}
                       className="overflow-hidden"
                     >
                       {renderExpandedRow(row)}
@@ -489,7 +492,7 @@ export function DataTable<T>({
                               initial={{ height: 0, opacity: 0 }}
                               animate={{ height: "auto", opacity: 1 }}
                               exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.28, ease }}
+                              transition={{ duration: expandDuration ?? 0.28, ease }}
                               className="overflow-hidden"
                             >
                               {renderExpandedRow(row)}

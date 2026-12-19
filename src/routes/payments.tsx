@@ -1,23 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Clock3, Download, FileSpreadsheet, FileText, RefreshCw, Search } from "lucide-react";
+import { Download, FileSpreadsheet, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { ErpPaymentsBulkUpdateModal } from "@/components/erp/erp-payments-bulk-update-modal";
 import { DataTable } from "@/components/data-table";
-import {
-  DesignTicketFilterField,
-  DesignTicketSelect,
-} from "@/components/design-ticket/design-ticket-fields";
-import { DesignTicketFilterBar } from "@/components/design-ticket/design-ticket-shared";
 import { EmptyState } from "@/components/empty-state";
 import { ERP_PAYMENTS_COL, ErpPaymentsCompanyExpand } from "@/components/erp/erp-payments-company-expand";
-import { PageWrap } from "@/components/page-header";
-import { ProgressBar } from "@/components/progress-bar";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  ErpPayAmount,
+  ErpPayChevron,
+  ErpPayCollectedBar,
+  ErpPayNextDue,
+  erpPayStatusClass,
+} from "@/components/erp/erp-payments-visual";
 import { erpPaymentsKeys, useErpCompanyPaymentsList } from "@/hooks/use-erp-payments";
 import { downloadErpPaymentsCsv } from "@/lib/erp-payments-export";
 import {
@@ -25,8 +22,7 @@ import {
   parseErpPaymentStatusTab,
   type ErpPaymentStatusTabId,
 } from "@/lib/erp-payments-search";
-import { cn, formatDate, formatInr } from "@/lib/utils";
-import type { CompanyPaymentStatus } from "@/types";
+import { cn, formatInr } from "@/lib/utils";
 import type { ErpCompanyPaymentListItem, ErpCompanyPaymentsSummary } from "@/types/company-payment";
 
 export const Route = createFileRoute("/payments")({
@@ -46,17 +42,6 @@ const STATUS_TABS: { id: ErpPaymentStatusTabId; label: string }[] = [
   { id: "na", label: "NA" },
 ];
 
-function paymentStatusBadge(status: CompanyPaymentStatus) {
-  const map: Record<CompanyPaymentStatus, string> = {
-    "Fully paid": "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-    "Partially paid": "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-    "Part payment subscription": "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
-    Pending: "border-destructive/30 bg-destructive/10 text-destructive",
-    NA: "border-border bg-muted/50 text-muted-foreground",
-  };
-  return map[status] ?? map.NA;
-}
-
 function rowMatchesTab(row: ErpCompanyPaymentListItem, tab: ErpPaymentStatusTabId) {
   if (tab === "all") return true;
   if (tab === "overdue") return row.dueBucket === "overdue" || row.projects.some((project) => project.dueBucket === "overdue");
@@ -73,58 +58,49 @@ function rowMatchesTab(row: ErpCompanyPaymentListItem, tab: ErpPaymentStatusTabI
 }
 
 function PaymentsKpis({ summary }: { summary: ErpCompanyPaymentsSummary }) {
+  const rate = Math.max(0, Math.min(100, summary.collectionRatePercent));
   const cards = [
     {
       label: "Contract value",
       value: formatInr(summary.totalDealSize),
       sub: `${summary.companyCount} companies`,
-      icon: FileText,
-      wrap: "bg-primary/10 text-primary",
-      tone: "text-foreground",
+      accent: "var(--primary-500)",
     },
     {
       label: "Collected",
       value: formatInr(summary.totalReceived),
       sub: `${summary.collectionRatePercent}% rate`,
-      icon: CheckCircle2,
-      wrap: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-      tone: "text-emerald-700 dark:text-emerald-400",
+      accent: "var(--success-500)",
+      progress: rate,
     },
     {
       label: "Outstanding",
       value: formatInr(summary.totalPending),
       sub: "Yet to collect",
-      icon: Clock3,
-      wrap: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-      tone: "text-amber-700 dark:text-amber-400",
+      accent: "var(--warning-500)",
     },
     {
       label: "Overdue",
       value: formatInr(summary.totalOverdueAmount),
       sub: `${summary.overdueCompanyCount} companies`,
-      icon: AlertTriangle,
-      wrap: "bg-destructive/10 text-destructive",
-      tone: "text-destructive",
+      accent: "var(--error-500)",
     },
   ];
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-      {cards.map((card) => {
-        const Icon = card.icon;
-        return (
-          <div key={card.label} className="flex items-center gap-2.5 rounded-lg border border-border/80 bg-card px-3 py-2 shadow-sm">
-            <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", card.wrap)}>
-              <Icon className="h-3.5 w-3.5" />
-            </span>
-            <div className="min-w-0">
-              <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{card.label}</div>
-              <div className={cn("truncate text-sm font-semibold tabular-nums", card.tone)}>{card.value}</div>
-              <div className="truncate text-[10px] text-muted-foreground">{card.sub}</div>
+    <div className="erp-payments-kpis">
+      {cards.map((card) => (
+        <div key={card.label} className="erp-payments-kpi" style={{ ["--kpi-accent" as string]: card.accent }}>
+          <div className="erp-payments-kpi-label">{card.label}</div>
+          <div className="erp-payments-kpi-value">{card.value}</div>
+          <div className="erp-payments-kpi-sub">{card.sub}</div>
+          {card.progress != null ? (
+            <div className="erp-payments-kpi-bar" aria-hidden>
+              <span style={{ width: `${card.progress}%` }} />
             </div>
-          </div>
-        );
-      })}
+          ) : null}
+        </div>
+      ))}
     </div>
   );
 }
@@ -137,6 +113,7 @@ function ErpPaymentsPage() {
   const { data, isLoading, isError, refetch, isFetching } = useErpCompanyPaymentsList();
   const [searchDraft, setSearchDraft] = useState(search.search ?? "");
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -213,47 +190,44 @@ function ErpPaymentsPage() {
   }
 
   return (
-    <PageWrap compact flushTop>
-      <div className="space-y-3 pb-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Payments</h1>
-            <p className="text-[11px] text-muted-foreground">
-              Company collections, with each project ledger kept separate
-              {summary ? ` · ${filteredRows.length} shown` : ""}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="outline" className="h-8 gap-1 px-3 text-xs" onClick={() => setBulkOpen(true)}>
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Bulk update
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1 px-3 text-xs"
-              onClick={handleExport}
-              disabled={filteredRows.length === 0}
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1 px-3 text-xs"
-              onClick={() => void refetch()}
-              disabled={isFetching}
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
-              Refresh
-            </Button>
-          </div>
+    <div className="erp-payments">
+      <div className="erp-payments-head">
+        <div>
+          <h1 className="erp-payments-title">Payments</h1>
+          <p className="erp-payments-sub">
+            {summary ? `${summary.companyCount} companies` : "Companies"} • Project ledgers isolated
+          </p>
         </div>
+        <div className="erp-payments-actions">
+          <button type="button" className="erp-payments-btn" onClick={() => setBulkOpen(true)}>
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Bulk update
+          </button>
+          <button
+            type="button"
+            className="erp-payments-btn"
+            onClick={handleExport}
+            disabled={filteredRows.length === 0}
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export
+          </button>
+          <button
+            type="button"
+            className="erp-payments-btn"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "erp-payments-spin")} />
+            Refresh
+          </button>
+        </div>
+      </div>
 
-        {summary ? <PaymentsKpis summary={summary} /> : null}
+      {summary ? <PaymentsKpis summary={summary} /> : null}
 
-        <div className="flex flex-wrap gap-1">
+      <div className="erp-payments-toolbar">
+        <div className="erp-payments-pills" role="tablist" aria-label="Payment status">
           {STATUS_TABS.map((tab) => {
             const active = statusTab === tab.id;
             const count = statusCounts?.[tab.id] ?? 0;
@@ -261,77 +235,94 @@ function ErpPaymentsPage() {
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => patchSearch({ status: tab.id === "all" ? undefined : tab.id })}
-                className={cn(
-                  "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10px] font-medium transition-colors",
-                  active
-                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                    : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                )}
+                className={cn("erp-payments-pill", active && "is-active")}
               >
+                {tab.id === "overdue" ? <span className="erp-payments-dot" aria-hidden /> : null}
                 <span>{tab.label}</span>
-                <span className={cn("tabular-nums", active ? "text-primary-foreground/90" : "text-muted-foreground")}>
-                  {count}
-                </span>
+                <span className="tabular-nums">{count}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="relative max-w-md">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchDraft}
-            onChange={(e) => setSearchDraft(e.target.value)}
-            placeholder="Search company, city, or project…"
-            aria-label="Search payments"
-            className="h-9 pl-8 text-xs"
-          />
+        <div className="erp-payments-searchrow">
+          <label className="erp-payments-search">
+            <Search />
+            <input
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+              placeholder="Search company, city, or project..."
+              aria-label="Search payments"
+            />
+          </label>
+          <button
+            type="button"
+            className="erp-payments-btn"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Filters
+          </button>
+          <span className="erp-payments-count">{filteredRows.length} shown</span>
         </div>
 
-        <DesignTicketFilterBar
-          variant="inline"
-          onClear={() => patchSearch({ sortBy: undefined, sortDir: undefined })}
-        >
-          <DesignTicketFilterField label="Sort" className="min-w-[10rem]">
-            <DesignTicketSelect
-              compact
-              value={`${search.sortBy ?? "pendingAmount"}:${search.sortDir ?? "desc"}`}
-              onChange={(value) => {
-                const [sortBy, sortDir] = value.split(":") as [NonNullable<typeof search.sortBy>, "asc" | "desc"];
-                patchSearch({
-                  sortBy: sortBy === "pendingAmount" ? undefined : sortBy,
-                  sortDir: sortDir === "desc" ? undefined : sortDir,
-                });
-              }}
-              options={[
-                { value: "pendingAmount:desc", label: "Pending ↓" },
-                { value: "pendingAmount:asc", label: "Pending ↑" },
-                { value: "overdueAmount:desc", label: "Overdue ↓" },
-                { value: "nextDueDate:asc", label: "Next due ↑" },
-                { value: "nextDueDate:desc", label: "Next due ↓" },
-                { value: "collectionPercent:desc", label: "Collected ↓" },
-                { value: "companyName:asc", label: "Company A–Z" },
-              ]}
-            />
-          </DesignTicketFilterField>
-        </DesignTicketFilterBar>
+        {filtersOpen ? (
+          <div className="erp-payments-filterpanel">
+            <label>
+              <span className="erp-payments-kpi-label">Sort</span>
+              <select
+                value={`${search.sortBy ?? "pendingAmount"}:${search.sortDir ?? "desc"}`}
+                onChange={(event) => {
+                  const [sortBy, sortDir] = event.target.value.split(":") as [
+                    NonNullable<typeof search.sortBy>,
+                    "asc" | "desc",
+                  ];
+                  patchSearch({
+                    sortBy: sortBy === "pendingAmount" ? undefined : sortBy,
+                    sortDir: sortDir === "desc" ? undefined : sortDir,
+                  });
+                }}
+              >
+                <option value="pendingAmount:desc">Pending ↓</option>
+                <option value="pendingAmount:asc">Pending ↑</option>
+                <option value="overdueAmount:desc">Overdue ↓</option>
+                <option value="nextDueDate:asc">Next due ↑</option>
+                <option value="nextDueDate:desc">Next due ↓</option>
+                <option value="collectionPercent:desc">Collected ↓</option>
+                <option value="companyName:asc">Company A–Z</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="erp-payments-btn"
+              onClick={() => patchSearch({ sortBy: undefined, sortDir: undefined })}
+            >
+              Clear
+            </button>
+          </div>
+        ) : null}
+      </div>
 
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">Loading ERP payments…</p>
-        ) : isError ? (
-          <EmptyState
-            title="Could not load payments"
-            description="Try refreshing. This hub uses ERP company and project ledgers only."
-            actionLabel="Retry"
-            onAction={() => void refetch()}
-          />
-        ) : filteredRows.length === 0 ? (
-          <EmptyState
-            title="No companies match"
-            description="Adjust filters or add a project and its payments."
-          />
-        ) : (
+      {isLoading ? (
+        <p className="erp-payments-sub">Loading ERP payments…</p>
+      ) : isError ? (
+        <EmptyState
+          title="Could not load payments"
+          description="Try refreshing. This hub uses ERP company and project ledgers only."
+          actionLabel="Retry"
+          onAction={() => void refetch()}
+        />
+      ) : filteredRows.length === 0 ? (
+        <EmptyState
+          title="No companies match"
+          description="Adjust filters or add a project and its payments."
+        />
+      ) : (
+        <div className="erp-payments-table">
           <DataTable
             data={filteredRows}
             getRowId={(row) => row.companyId}
@@ -339,6 +330,7 @@ function ErpPaymentsPage() {
             pageSize={20}
             flush
             layout="fixed"
+            expandDuration={0.22}
             expandedRowIds={expandedRowIds}
             onRowClick={(row) => toggleExpand(row.companyId)}
             renderExpandedRow={(row) => <ErpPaymentsCompanyExpand row={row} />}
@@ -347,14 +339,7 @@ function ErpPaymentsPage() {
                 key: "expand",
                 header: "",
                 className: ERP_PAYMENTS_COL.expand,
-                render: (row) => {
-                  const open = expandedRowIds.has(row.companyId);
-                  return (
-                    <span className="inline-flex w-6 justify-center text-muted-foreground">
-                      {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    </span>
-                  );
-                },
+                render: (row) => <ErpPayChevron open={expandedRowIds.has(row.companyId)} />,
               },
               {
                 key: "company",
@@ -366,13 +351,15 @@ function ErpPaymentsPage() {
                       to="/companies/$companyId"
                       params={{ companyId: row.companyId }}
                       search={{ tab: "Payments" }}
-                      className="font-medium text-primary hover:underline"
+                      className="erp-pay-name"
                       onClick={(event) => event.stopPropagation()}
                     >
                       {row.companyName}
                     </Link>
-                    <div className="text-[11px] text-muted-foreground">
-                      {[row.city.trim(), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`].filter(Boolean).join(" · ")}
+                    <div className="erp-pay-meta">
+                      {[row.city.trim(), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
                   </div>
                 ),
@@ -380,76 +367,49 @@ function ErpPaymentsPage() {
               {
                 key: "deal",
                 header: "Deal",
-                className: cn(ERP_PAYMENTS_COL.deal, "whitespace-nowrap"),
-                render: (row) => <span className="tabular-nums">{formatInr(row.dealSize)}</span>,
+                className: cn(ERP_PAYMENTS_COL.deal, "erp-pay-num whitespace-nowrap"),
+                render: (row) => <ErpPayAmount value={row.dealSize} />,
               },
               {
                 key: "received",
                 header: "Received",
-                className: cn(ERP_PAYMENTS_COL.received, "whitespace-nowrap"),
-                render: (row) => <span className="tabular-nums">{formatInr(row.paymentReceived)}</span>,
+                className: cn(ERP_PAYMENTS_COL.received, "erp-pay-num whitespace-nowrap"),
+                render: (row) => <ErpPayAmount value={row.paymentReceived} mutedZero />,
               },
               {
                 key: "pending",
                 header: "Pending",
-                className: cn(ERP_PAYMENTS_COL.pending, "whitespace-nowrap"),
-                render: (row) => <span className="font-medium tabular-nums">{formatInr(row.pendingAmount)}</span>,
+                className: cn(ERP_PAYMENTS_COL.pending, "erp-pay-num whitespace-nowrap"),
+                render: (row) => <ErpPayAmount value={row.pendingAmount} />,
               },
               {
                 key: "progress",
                 header: "Collected",
                 className: ERP_PAYMENTS_COL.collected,
-                render: (row) => (
-                  <div className="min-w-[7rem]">
-                    <ProgressBar value={row.collectionPercent} />
-                    <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">{row.collectionPercent}%</div>
-                  </div>
-                ),
+                render: (row) => <ErpPayCollectedBar percent={row.collectionPercent} />,
               },
               {
                 key: "status",
                 header: "Status",
                 className: ERP_PAYMENTS_COL.status,
-                render: (row) => (
-                  <Badge variant="outline" className={cn("rounded-md px-1.5 py-0 text-[10px] font-medium", paymentStatusBadge(row.paymentStatus))}>
-                    {row.paymentStatus}
-                  </Badge>
-                ),
+                render: (row) => <span className={erpPayStatusClass(row.paymentStatus)}>{row.paymentStatus}</span>,
               },
               {
                 key: "due",
                 header: "Next due",
                 className: ERP_PAYMENTS_COL.due,
-                render: (row) => {
-                  if (row.overdueAmount > 0) {
-                    return (
-                      <div>
-                        <Badge variant="outline" className="rounded-md border-destructive/30 bg-destructive/10 px-1.5 py-0 text-[10px] text-destructive">
-                          Overdue {formatInr(row.overdueAmount)}
-                        </Badge>
-                        {row.nextDueDate ? (
-                          <div className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
-                            Next {formatDate(row.nextDueDate)}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  }
-                  if (!row.nextDueDate) return <span className="text-xs text-muted-foreground">—</span>;
-                  return (
-                    <div className="text-xs">
-                      <div className="tabular-nums">{formatDate(row.nextDueDate)}</div>
-                      {row.nextDueAmount != null ? (
-                        <div className="text-[10px] tabular-nums text-muted-foreground">{formatInr(row.nextDueAmount)}</div>
-                      ) : null}
-                    </div>
-                  );
-                },
+                render: (row) => (
+                  <ErpPayNextDue
+                    overdueAmount={row.overdueAmount}
+                    nextDueDate={row.nextDueDate}
+                    nextDueAmount={row.nextDueAmount}
+                  />
+                ),
               },
             ]}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       <ErpPaymentsBulkUpdateModal
         open={bulkOpen}
@@ -458,6 +418,6 @@ function ErpPaymentsPage() {
           void queryClient.invalidateQueries({ queryKey: erpPaymentsKeys.list() });
         }}
       />
-    </PageWrap>
+    </div>
   );
 }
