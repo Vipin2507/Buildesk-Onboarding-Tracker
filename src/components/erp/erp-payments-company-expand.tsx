@@ -9,6 +9,7 @@ import {
   ErpPayCollectedBar,
   ErpPayNextDue,
   erpPayStatusClass,
+  erpPayVisibleCity,
 } from "@/components/erp/erp-payments-visual";
 import { cn } from "@/lib/utils";
 import type { ErpCompanyPaymentListItem, ErpProjectPaymentListItem } from "@/types/company-payment";
@@ -71,7 +72,7 @@ function ProjectName({ project, city }: { project: ErpProjectPaymentListItem; ci
 
 function ProjectPaymentDesktopRow({ project }: { project: ErpProjectPaymentListItem }) {
   const [open, setOpen] = useState(false);
-  const city = project.city.trim();
+  const city = erpPayVisibleCity(project.city);
 
   return (
     <Fragment>
@@ -120,20 +121,20 @@ function ProjectPaymentDesktopRow({ project }: { project: ErpProjectPaymentListI
 
 function ProjectPaymentMobileCard({ project }: { project: ErpProjectPaymentListItem }) {
   const [open, setOpen] = useState(false);
-  const city = project.city.trim();
+  const city = erpPayVisibleCity(project.city);
 
   return (
     <div className="erp-pay-project-row">
       <button
         type="button"
-        className="flex w-full items-start gap-2 px-[21px] py-3 text-left"
+        className="flex w-full items-start gap-2 px-[13px] py-1.5 text-left"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         <ErpPayChevron open={open} />
         <span className="min-w-0 flex-1">
           <ProjectName project={project} city={city} />
-          <span className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-[13px]">
+          <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
             <span>
               <span className="erp-pay-meta block">Deal</span>
               <ErpPayAmount value={project.dealSize} />

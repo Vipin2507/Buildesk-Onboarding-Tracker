@@ -14,6 +14,7 @@ import {
   ErpPayCollectedBar,
   ErpPayNextDue,
   erpPayStatusClass,
+  erpPayVisibleCity,
 } from "@/components/erp/erp-payments-visual";
 import { erpPaymentsKeys, useErpCompanyPaymentsList } from "@/hooks/use-erp-payments";
 import { downloadErpPaymentsCsv } from "@/lib/erp-payments-export";
@@ -93,12 +94,16 @@ function PaymentsKpis({ summary }: { summary: ErpCompanyPaymentsSummary }) {
         <div key={card.label} className="erp-payments-kpi" style={{ ["--kpi-accent" as string]: card.accent }}>
           <div className="erp-payments-kpi-label">{card.label}</div>
           <div className="erp-payments-kpi-value">{card.value}</div>
-          <div className="erp-payments-kpi-sub">{card.sub}</div>
           {card.progress != null ? (
-            <div className="erp-payments-kpi-bar" aria-hidden>
-              <span style={{ width: `${card.progress}%` }} />
+            <div className="erp-payments-kpi-meta">
+              <div className="erp-payments-kpi-sub">{card.sub}</div>
+              <div className="erp-payments-kpi-bar" aria-hidden>
+                <span style={{ width: `${card.progress}%` }} />
+              </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="erp-payments-kpi-sub">{card.sub}</div>
+          )}
         </div>
       ))}
     </div>
@@ -357,7 +362,7 @@ function ErpPaymentsPage() {
                       {row.companyName}
                     </Link>
                     <div className="erp-pay-meta">
-                      {[row.city.trim(), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
+                      {[erpPayVisibleCity(row.city), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
                         .filter(Boolean)
                         .join(" · ")}
                     </div>

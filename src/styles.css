@@ -3127,48 +3127,49 @@ button.aa-row:focus-visible {
   .usage-spin { animation: none; }
 }
 
-/* ERP Payments — brand tokens, golden-ratio spacing, light and dark. */
+/* ERP Payments — brand tokens, compact workspace, light and dark. */
 .erp-payments {
-  max-width: 1440px;
+  --erp-pay-micro: 12px;
+  width: 100%;
   min-height: 100%;
-  margin: 0 auto;
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  margin: 0;
+  padding: 13px 21px 21px;
   color: var(--text-primary);
   background: var(--bg-canvas);
 }
 .erp-payments-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  gap: 8px;
+  margin-bottom: 13px;
 }
 .erp-payments-title {
   margin: 0;
-  font-size: clamp(2.125rem, 3vw, 2.625rem);
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  line-height: 1.05;
+  line-height: 1.15;
   color: var(--text-primary);
 }
 .erp-payments-sub {
-  margin: 8px 0 0;
-  font-size: var(--type-micro);
+  margin: 2px 0 0;
+  font-size: var(--erp-pay-micro);
   color: var(--text-secondary);
 }
 .erp-payments-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .erp-payments-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 13px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--type-micro);
+  font-size: var(--erp-pay-micro);
   font-weight: 600;
   cursor: pointer;
   transition: border-color 220ms var(--ease-out), background 220ms var(--ease-out);
@@ -3182,15 +3183,15 @@ button.aa-row:focus-visible {
 .erp-payments-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  gap: 8px;
+  margin-bottom: 13px;
 }
 .erp-payments-kpi {
   position: relative;
   overflow: hidden;
-  padding: 13px 13px 13px;
+  padding: 8px 13px 10px;
   border: 1px solid var(--border-subtle);
-  border-radius: 13px;
+  border-radius: 8px;
   background: var(--bg-surface);
   transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
 }
@@ -3206,29 +3207,37 @@ button.aa-row:focus-visible {
   box-shadow: 0 8px 21px color-mix(in srgb, var(--primary-500) 12%, transparent);
 }
 .erp-payments-kpi-label {
-  font-size: var(--type-micro);
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 .erp-payments-kpi-value {
-  margin-top: 8px;
-  font-size: 26px;
+  margin-top: 2px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+  line-height: 1.2;
 }
 .erp-payments-kpi-sub {
-  margin-top: 8px;
-  font-size: var(--type-micro);
+  margin-top: 2px;
+  font-size: var(--erp-pay-micro);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
+.erp-payments-kpi-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.erp-payments-kpi-meta .erp-payments-kpi-sub { margin-top: 0; flex-shrink: 0; }
 .erp-payments-kpi-bar {
-  margin-top: 8px;
-  height: 6px;
+  flex: 1;
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--bg-subtle);
@@ -3243,25 +3252,25 @@ button.aa-row:focus-visible {
 .erp-payments-toolbar {
   display: grid;
   gap: 8px;
-  margin-bottom: var(--space-2);
+  margin-bottom: 8px;
 }
 .erp-payments-pills {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
 }
 .erp-payments-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 13px;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: var(--type-micro);
+  font-size: var(--erp-pay-micro);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -3273,8 +3282,8 @@ button.aa-row:focus-visible {
 }
 .erp-payments-pill .tabular-nums { font-variant-numeric: tabular-nums; }
 .erp-payments-dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
   background: var(--error-500);
 }
@@ -3290,13 +3299,13 @@ button.aa-row:focus-visible {
 }
 .erp-payments-search input {
   width: 100%;
-  height: 34px;
-  padding: 0 13px 0 34px;
+  height: 28px;
+  padding: 0 10px 0 30px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--type-micro);
+  font-size: var(--erp-pay-micro);
 }
 .erp-payments-search input:focus {
   outline: none;
@@ -3305,16 +3314,16 @@ button.aa-row:focus-visible {
 }
 .erp-payments-search svg {
   position: absolute;
-  left: 13px;
+  left: 10px;
   top: 50%;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   transform: translateY(-50%);
   color: var(--text-muted);
 }
 .erp-payments-count {
   flex-shrink: 0;
-  font-size: var(--type-micro);
+  font-size: var(--erp-pay-micro);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -3322,10 +3331,10 @@ button.aa-row:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 13px;
-  padding: 13px;
+  gap: 8px;
+  padding: 8px 13px;
   border: 1px solid var(--border-subtle);
-  border-radius: 13px;
+  border-radius: 8px;
   background: var(--bg-surface);
 }
 .erp-payments-filterpanel label {
@@ -3336,17 +3345,19 @@ button.aa-row:focus-visible {
 .erp-payments-table {
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: 13px;
+  border-radius: 8px;
   background: var(--bg-surface);
 }
 .erp-payments-table table { color: var(--text-primary); }
 .erp-payments-table thead { background: var(--bg-subtle); color: var(--text-muted); }
 .erp-payments-table th {
-  font-size: var(--type-micro);
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
-.erp-payments-table td { font-size: var(--type-micro); padding-top: 12px; padding-bottom: 12px; }
+.erp-payments-table td { font-size: var(--erp-pay-micro); padding-top: 6px; padding-bottom: 6px; }
 .erp-payments-table .mt-2 { color: var(--text-muted); }
 .erp-payments-table tbody tr { transition: background 220ms var(--ease-out); }
 .erp-payments-table tbody tr:hover { background: color-mix(in srgb, var(--primary-500) 5%, var(--bg-surface)); }
@@ -3356,14 +3367,14 @@ button.aa-row:focus-visible {
 }
 .erp-payments .text-muted-foreground { color: var(--text-muted); }
 .erp-payments-filterpanel select {
-  height: 34px;
+  height: 28px;
   min-width: 10rem;
-  padding: 0 13px;
+  padding: 0 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--type-micro);
+  font-size: var(--erp-pay-micro);
 }
 .erp-payments-filterpanel select:focus {
   outline: none;
@@ -3375,8 +3386,8 @@ button.aa-row:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -3388,25 +3399,25 @@ button.aa-row:focus-visible {
 .erp-pay-linkbtn {
   display: inline-flex;
   align-items: center;
-  height: 34px;
-  padding: 0 13px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--type-micro);
+  font-size: var(--erp-pay-micro);
   font-weight: 600;
   text-decoration: none;
 }
 .erp-pay-linkbtn:hover { border-color: var(--primary-500); color: var(--primary-600); }
 .erp-payments-table .erp-pay-num { text-align: right; font-variant-numeric: tabular-nums; }
-.erp-payments-table .erp-pay-name {
-  font-size: 15px;
+.erp-pay-name {
+  font-size: 13px;
   font-weight: 600;
   color: var(--primary-600);
 }
-.erp-payments-table .erp-pay-name:hover { color: var(--primary-500); }
-.erp-payments-table .erp-pay-meta { margin-top: 2px; font-size: var(--type-micro); color: var(--text-muted); }
+.erp-pay-name:hover { color: var(--primary-500); }
+.erp-pay-meta { margin-top: 1px; font-size: 11px; color: var(--text-muted); }
 .erp-pay-zero { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .erp-pay-chevron {
   display: inline-flex;
@@ -3415,8 +3426,16 @@ button.aa-row:focus-visible {
 }
 .erp-pay-chevron.is-open { transform: rotate(90deg); color: var(--primary-500); }
 
+.erp-pay-collected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .erp-pay-bar {
-  height: 6px;
+  flex: 1;
+  min-width: 42px;
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--bg-subtle);
@@ -3429,19 +3448,20 @@ button.aa-row:focus-visible {
 }
 .erp-pay-bar.is-full > span { background: var(--success-500); }
 .erp-pay-pct {
-  margin-top: 4px;
-  font-size: var(--type-micro);
+  margin-top: 1px;
+  font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+.erp-pay-collected .erp-pay-pct { margin-top: 0; flex-shrink: 0; }
 
 .erp-pay-status {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
   border: 1px solid transparent;
-  padding: 2px 8px;
-  font-size: var(--type-micro);
+  padding: 1px 7px;
+  font-size: 11px;
   font-weight: 600;
 }
 .erp-pay-status.is-paid { background: var(--success-50); color: var(--success-700); border-color: color-mix(in srgb, var(--success-500) 28%, transparent); }
@@ -3451,10 +3471,10 @@ button.aa-row:focus-visible {
 .erp-pay-overdue {
   display: inline-flex;
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 1px 7px;
   background: var(--error-50);
   color: var(--error-700);
-  font-size: var(--type-micro);
+  font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -3486,71 +3506,72 @@ button.aa-row:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 21px;
+  padding: 6px 13px;
 }
-.erp-pay-expand-head p { margin: 0; font-size: var(--type-micro); color: var(--text-secondary); }
-.erp-pay-expand-head a { font-size: var(--type-micro); font-weight: 600; color: var(--primary-600); }
+.erp-pay-expand-head p { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.erp-pay-expand-head a { font-size: 12px; font-weight: 600; color: var(--primary-600); }
 .erp-pay-expand-head a:hover { color: var(--primary-500); }
 .erp-pay-project-row { background: var(--bg-nested); border-top: 1px solid var(--border-subtle); }
 .erp-pay-project-row:hover { background: color-mix(in srgb, var(--primary-500) 6%, var(--bg-nested)); }
-.erp-pay-project-row td { padding: 12px 21px; }
+.erp-pay-project-row td { padding: 6px 13px; font-size: 12px; }
+.erp-pay-project-row .erp-pay-name { font-size: 13px; }
 
 .erp-pay-ledger {
-  padding: 13px 21px 21px;
+  padding: 8px 13px 13px;
   background: var(--bg-nested);
 }
 .erp-pay-ledger-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 13px;
-  margin-bottom: 13px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
-.erp-pay-ledger-title { font-size: 16px; font-weight: 600; color: var(--text-primary); }
-.erp-pay-ledger-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.erp-pay-ledger-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.erp-pay-ledger-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .erp-pay-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   border: 1px solid var(--border-subtle);
   border-radius: 999px;
   background: var(--bg-surface);
-  padding: 2px 8px;
-  font-size: var(--type-micro);
+  padding: 1px 7px;
+  font-size: 11px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 .erp-pay-ledger-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 13px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 8px;
 }
 .erp-pay-panel {
   border: 1px solid var(--border-subtle);
-  border-radius: 13px;
+  border-radius: 8px;
   background: var(--bg-surface);
-  padding: 13px;
+  padding: 8px 10px;
 }
 .erp-pay-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 13px;
+  margin-bottom: 6px;
 }
-.erp-pay-panel-head h3 { margin: 0; font-size: var(--type-micro); font-weight: 700; color: var(--text-primary); }
+.erp-pay-panel-head h3 { margin: 0; font-size: 12px; font-weight: 700; color: var(--text-primary); }
 .erp-pay-cta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 13px;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: var(--primary-600);
   color: #ffffff;
-  font-size: var(--type-micro);
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -3559,29 +3580,29 @@ button.aa-row:focus-visible {
 .erp-pay-empty {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 55px;
+  gap: 6px;
+  min-height: 28px;
   color: var(--text-muted);
-  font-size: var(--type-micro);
+  font-size: 12px;
 }
 .erp-pay-item {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 0;
+  padding: 6px 0;
   border-top: 1px solid var(--border-subtle);
 }
 .erp-pay-item:first-of-type { border-top: 0; }
-.erp-pay-item strong { font-size: var(--type-micro); font-weight: 600; color: var(--text-primary); }
-.erp-pay-item span { font-size: var(--type-micro); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.erp-pay-item strong { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.erp-pay-item span { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1100px) {
   .erp-payments-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 767px) {
-  .erp-payments { padding: 13px; }
-  .erp-payments-kpis { grid-template-columns: 1fr; }
+  .erp-payments { padding: 8px 13px 13px; }
+  .erp-payments-kpis { grid-template-columns: 1fr 1fr; }
   .erp-payments-searchrow { flex-wrap: wrap; }
   .erp-pay-ledger-grid { grid-template-columns: 1fr; }
 }

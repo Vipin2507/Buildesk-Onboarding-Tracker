@@ -20,10 +20,16 @@ export function ErpPayChevron({ open }: { open: boolean }) {
   );
 }
 
+export function erpPayVisibleCity(city?: string) {
+  const value = city?.trim() ?? "";
+  if (!value || value === "—" || value === "-" || value === "–") return "";
+  return value;
+}
+
 export function ErpPayCollectedBar({ percent }: { percent: number }) {
   const clamped = Math.max(0, Math.min(100, percent));
   return (
-    <div className="min-w-0">
+    <div className="erp-pay-collected">
       <div className={cn("erp-pay-bar", clamped >= 100 && "is-full")} aria-hidden>
         <span style={{ width: `${clamped}%` }} />
       </div>
