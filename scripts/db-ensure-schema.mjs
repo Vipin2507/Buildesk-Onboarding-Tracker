@@ -300,6 +300,7 @@ const EXTRA_COLUMNS = [
   { table: "users", name: "product_scope", ddl: "TEXT NOT NULL DEFAULT 'erp'" },
   { table: "users", name: "work_email", ddl: "TEXT" },
   { table: "users", name: "platform_owner", ddl: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "users", name: "tech_desk", ddl: "INTEGER NOT NULL DEFAULT 0" },
   { table: "booking_appointments", name: "google_event_id", ddl: "TEXT" },
   { table: "booking_appointments", name: "meet_url", ddl: "TEXT" },
   {

@@ -39,6 +39,7 @@ export function loadServerRoles(): RoleDefinition[] {
 export function requirePermission(permission: RolePermissionKey): User {
   const user = requireUser();
   if (user.role === "Admin") return user;
+  if (user.techDesk && permission === "manageTickets") return user;
 
   const roles = loadServerRoles();
   if (roleHasPermission(roles, user.role, permission)) {

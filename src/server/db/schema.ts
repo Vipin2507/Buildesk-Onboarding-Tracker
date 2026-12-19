@@ -16,6 +16,8 @@ export const users = sqliteTable("users", {
   productScope: text("product_scope").notNull().default("erp"),
   /** Only this account can add, edit, or delete users from Command Center. */
   platformOwner: integer("platform_owner", { mode: "boolean" }).notNull().default(false),
+  /** Tech-team login that opens only the Command Center support desk. */
+  techDesk: integer("tech_desk", { mode: "boolean" }).notNull().default(false),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   avatarUrl: text("avatar_url"),
   phone: text("phone"),

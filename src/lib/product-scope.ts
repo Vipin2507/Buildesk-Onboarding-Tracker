@@ -4,7 +4,16 @@ export function isCrmUser(user: Pick<User, "productScope"> | null | undefined): 
   return user?.productScope === "crm";
 }
 
-export function homePathForUser(user: Pick<User, "productScope"> | null | undefined): "/" | "/crm" {
+export function isTechDeskUser(
+  user: Pick<User, "techDesk" | "platformOwner"> | null | undefined,
+): boolean {
+  return Boolean(user?.techDesk) && !user?.platformOwner;
+}
+
+export function homePathForUser(
+  user: Pick<User, "productScope" | "techDesk" | "platformOwner"> | null | undefined,
+): "/" | "/crm" | "/admin/support" {
+  if (isTechDeskUser(user)) return "/admin/support";
   return isCrmUser(user) ? "/crm" : "/";
 }
 

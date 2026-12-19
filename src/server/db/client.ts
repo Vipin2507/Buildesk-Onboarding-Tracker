@@ -25,6 +25,15 @@ export function getSqlite() {
   _sqlite = new Database(dbPath);
   _sqlite.pragma("journal_mode = WAL");
   _sqlite.pragma("foreign_keys = ON");
+  const userTable = _sqlite
+    .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='users'`)
+    .get() as { name: string } | undefined;
+  if (userTable) {
+    const columns = _sqlite.prepare(`PRAGMA table_info(users)`).all() as { name: string }[];
+    if (!columns.some((column) => column.name === "tech_desk")) {
+      _sqlite.exec(`ALTER TABLE users ADD COLUMN tech_desk INTEGER NOT NULL DEFAULT 0`);
+    }
+  }
   return _sqlite;
 }
 

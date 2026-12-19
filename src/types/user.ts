@@ -21,6 +21,8 @@ export type User = Timestamps & {
   productScope?: ProductScope;
   /** Command Center user directory. Only the seeded owner has this. */
   platformOwner?: boolean;
+  /** Tech-team login limited to the Command Center support desk. */
+  techDesk?: boolean;
   /** Data URL or remote URL for avatar. */
   avatarUrl?: string;
   phone?: string;

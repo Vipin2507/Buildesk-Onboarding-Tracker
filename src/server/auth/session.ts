@@ -47,6 +47,7 @@ export function toPublicUser(row: typeof users.$inferSelect): User {
     active: row.active,
     productScope: ((row as { productScope?: string }).productScope as User["productScope"]) || "erp",
     platformOwner: Boolean((row as { platformOwner?: boolean }).platformOwner),
+    techDesk: Boolean((row as { techDesk?: boolean }).techDesk),
     avatarUrl: row.avatarUrl ?? undefined,
     phone: row.phone ?? undefined,
     jobTitle: row.jobTitle ?? undefined,

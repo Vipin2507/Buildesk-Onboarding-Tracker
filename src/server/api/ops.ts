@@ -3,6 +3,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { requirePermission } from "@/server/auth/permissions";
+import { notifyTechDeskTicket } from "@/server/lib/tech-desk";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import {
   appendAutomationLogToConfig,
@@ -170,9 +171,11 @@ export const createTicket = createServerFn({ method: "POST" })
       actorName: user.name,
       newValuesJson: JSON.stringify({ ...input, resolutionStatus, resolutionAt }),
     });
-    return mapTicket(
+    const saved = mapTicket(
       db.select().from(t.tickets).where(eq(t.tickets.id, id)).get()! as Record<string, unknown>,
     );
+    void notifyTechDeskTicket({ ticket: saved, event: "created", actorUserId: user.id });
+    return saved;
   });
 
 export const updateTicket = createServerFn({ method: "POST" })
@@ -266,12 +269,30 @@ export const updateTicket = createServerFn({ method: "POST" })
         Object.fromEntries(changedKeys.map((key) => [key, patch[key as keyof typeof patch]])),
       ),
     });
-    return mapTicket(
+    const saved = mapTicket(
       db.select().from(t.tickets).where(eq(t.tickets.id, data.id)).get()! as Record<
         string,
         unknown
       >,
     );
+    const closed =
+      (saved.status === "Resolved" || saved.status === "Closed") && existing.status !== saved.status;
+    const assigned =
+      Boolean(saved.assignedUserId) && saved.assignedUserId !== existing.assignedUserId;
+    const meaningful =
+      closed ||
+      assigned ||
+      existing.status !== saved.status ||
+      existing.priority !== saved.priority;
+    if (meaningful) {
+      void notifyTechDeskTicket({
+        ticket: saved,
+        event: closed ? "closed" : assigned ? "assigned" : "updated",
+        actorUserId: user.id,
+        previousAssigneeId: existing.assignedUserId ?? undefined,
+      });
+    }
+    return saved;
   });
 
 export const deleteTicket = createServerFn({ method: "POST" })

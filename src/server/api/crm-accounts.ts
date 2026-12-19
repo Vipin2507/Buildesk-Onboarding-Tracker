@@ -182,7 +182,8 @@ function toRowValues(
   };
 }
 
-function canManageAllCrmAccounts(user: { role: string }) {
+function canManageAllCrmAccounts(user: { role: string; techDesk?: boolean }) {
+  if (user.techDesk) return true;
   if (isAdminRoleKey(user.role)) return true;
   const roles = loadServerRoles();
   return roleHasPermission(roles, user.role, "manageCompanies");

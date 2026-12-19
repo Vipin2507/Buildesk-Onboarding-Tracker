@@ -4,6 +4,7 @@ import { CheckCircle2, Circle } from "lucide-react";
 import { toast } from "sonner";
 
 import { OverviewBoard } from "@/components/command-center/overview-board";
+import { TechTeamPanel } from "@/components/command-center/tech-team-panel";
 import { UserAdminPanel } from "@/components/command-center/user-admin-panel";
 import { downloadCsv, useAdminFilters } from "@/components/command-center/filters";
 import { EmployeesPage, EmployeeProfilePage } from "@/components/command-center/employee-intelligence";
@@ -299,7 +300,7 @@ export function AuditPage() {
 
 export function SettingsPage() {
   const owner = useAuthStore((s) => Boolean(s.user?.platformOwner));
-  const [tab, setTab] = useState<"monitor" | "users">("monitor");
+  const [tab, setTab] = useState<"monitor" | "users" | "tech">("monitor");
   const query = useQuery({ queryKey: ["admin-settings"], queryFn: () => adminSettings() });
   const client = useQueryClient();
   const config = query.data?.success ? query.data.data : null;
@@ -308,7 +309,7 @@ export function SettingsPage() {
   return (
     <Section
       title="Admin settings"
-      note="Only the platform owner can open Command Center. Monitoring values apply to signed-in users."
+      note="Only the platform owner can open Command Center. Tech team logins open Tech Support only."
     >
       {owner ? (
         <div className="flex w-fit rounded-full border bg-white p-0.5 dark:bg-[#0E1C33]">
@@ -316,6 +317,7 @@ export function SettingsPage() {
             [
               { id: "monitor", label: "Monitoring" },
               { id: "users", label: "Users" },
+              { id: "tech", label: "Tech team" },
             ] as const
           ).map((item) => (
             <button
@@ -332,6 +334,7 @@ export function SettingsPage() {
         </div>
       ) : null}
       {owner && tab === "users" ? <UserAdminPanel /> : null}
+      {owner && tab === "tech" ? <TechTeamPanel /> : null}
       {!owner || tab === "monitor" ? (
       current ? (
         <form

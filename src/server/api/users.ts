@@ -14,7 +14,11 @@ function mapEmployeeRoleToUserRole(role: string): "Admin" | "Manager" | "Viewer"
 }
 
 export const listUsers = createServerFn({ method: "GET" }).handler(async () => {
-  requireUser(["Admin", "Manager"]);
+  const user = requireUser();
+  const role = (user.role ?? "").trim().toLowerCase();
+  if (role !== "admin" && role !== "manager" && !user.techDesk) {
+    throw new ApiError(403, "You do not have permission for this action");
+  }
   return getDb()
     .select()
     .from(t.users)

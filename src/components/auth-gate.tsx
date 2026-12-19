@@ -3,7 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 
 import { AppLoadingScreen } from "@/components/app-loading-screen";
 import { authMe } from "@/server/api/auth";
-import { homePathForUser, isCrmUser } from "@/lib/product-scope";
+import { homePathForUser, isCrmUser, isTechDeskUser } from "@/lib/product-scope";
 import { useAuthStore } from "@/stores";
 
 const PUBLIC_PATHS = ["/login"];
@@ -65,9 +65,19 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (isGoogleOAuthCallback) return;
 
     if (isAdminPath) {
+      if (isTechDeskUser(user)) {
+        const onDesk = pathname === "/admin/support" || pathname.startsWith("/admin/support/");
+        if (!onDesk) void navigate({ to: "/admin/support", replace: true });
+        return;
+      }
       if (!user.platformOwner) {
         void navigate({ to: homePathForUser(user), replace: true });
       }
+      return;
+    }
+
+    if (isTechDeskUser(user)) {
+      void navigate({ to: "/admin/support", replace: true });
       return;
     }
 
@@ -77,7 +87,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     } else if (!crmUser && isCrmPath) {
       void navigate({ to: "/", replace: true });
     }
-  }, [user, hydrated, isPublic, isCrmPath, isAdminPath, isGoogleOAuthCallback, navigate]);
+  }, [user, hydrated, isPublic, isCrmPath, isAdminPath, isGoogleOAuthCallback, navigate, pathname]);
 
   if (!hydrated) {
     return <RedirectingScreen message="Loading session…" />;
@@ -96,10 +106,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
       return <>{children}</>;
     }
     if (isAdminPath) {
+      if (isTechDeskUser(user)) {
+        const onDesk = pathname === "/admin/support" || pathname.startsWith("/admin/support/");
+        if (!onDesk) return <RedirectingScreen message="Opening Tech Support…" />;
+        return <>{children}</>;
+      }
       if (!user.platformOwner) {
         return <RedirectingScreen message="Command Center is for the platform owner…" />;
       }
       return <>{children}</>;
+    }
+    if (isTechDeskUser(user)) {
+      return <RedirectingScreen message="Opening Tech Support…" />;
     }
     const crmUser = isCrmUser(user);
     if (crmUser && !isCrmPath) {

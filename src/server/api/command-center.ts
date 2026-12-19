@@ -37,6 +37,13 @@ import {
   usageSplit,
   workSummary,
 } from "@/server/lib/command-center";
+import {
+  getTechDeskAutomation,
+  listTechDeskUsers,
+  removeTechDeskUser,
+  saveTechDeskAutomation,
+  saveTechDeskUser,
+} from "@/server/lib/tech-desk";
 
 const rangeInput = z.object({
   from: z.string().min(4),
@@ -307,3 +314,55 @@ export const adminSaveDirectoryUser = createServerFn({ method: "POST" })
 export const adminDeleteDirectoryUser = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
   .handler(async ({ data }) => guard(() => removeDirectoryUser(data.id)));
+
+export const adminTechDeskUsers = createServerFn({ method: "GET" }).handler(async () =>
+  guard(() => listTechDeskUsers()),
+);
+
+export const adminTechDeskAutomation = createServerFn({ method: "GET" }).handler(async () =>
+  guard(() => (requirePlatformOwner(), getTechDeskAutomation())),
+);
+
+const techDeskUserInput = z.object({
+  id: z.string().optional(),
+  name: z.string().min(2),
+  email: z.string().email(),
+  workEmail: z.string().email().optional().or(z.literal("")),
+  phone: z.string().optional(),
+  active: z.boolean(),
+  password: z.string().optional(),
+});
+
+export const adminSaveTechDeskUser = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => techDeskUserInput.parse(data))
+  .handler(async ({ data }) => {
+    try {
+      const saved = await saveTechDeskUser({
+        ...data,
+        workEmail: data.workEmail?.trim() ? data.workEmail : undefined,
+        password: data.password?.trim() ? data.password : undefined,
+      });
+      return resultOk(saved);
+    } catch (error) {
+      if (error instanceof ApiError) return resultErr(error.message);
+      throw error;
+    }
+  });
+
+export const adminDeleteTechDeskUser = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
+  .handler(async ({ data }) => guard(() => removeTechDeskUser(data.id)));
+
+export const adminSaveTechDeskAutomation = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        emailOnCreate: z.boolean(),
+        emailOnAssign: z.boolean(),
+        emailOnUpdate: z.boolean(),
+        emailOnClose: z.boolean(),
+        extraEmails: z.array(z.string()),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => guard(() => saveTechDeskAutomation(data)));

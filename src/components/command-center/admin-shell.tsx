@@ -21,6 +21,7 @@ import {
   Building2,
   CalendarClock,
   FileBarChart,
+  LifeBuoy,
   Radio,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -43,6 +44,7 @@ import {
 import { useTheme } from "@/components/theme-provider";
 import { authLogout } from "@/lib/api";
 import { adminSearch } from "@/server/api/command-center";
+import { isTechDeskUser } from "@/lib/product-scope";
 import { useAuthStore } from "@/stores";
 import { cn } from "@/lib/utils";
 
@@ -56,6 +58,7 @@ const NAV = [
   { to: "/admin/work", label: "Work & Productivity", icon: ClipboardList },
   { to: "/admin/erp", label: "ERP Monitoring", icon: Building2 },
   { to: "/admin/crm", label: "CRM Monitoring", icon: Briefcase },
+  { to: "/admin/support", label: "Tech Support", icon: LifeBuoy },
   { to: "/admin/security", label: "Security Center", icon: Shield },
   { to: "/admin/reports", label: "Reports & Analytics", icon: FileBarChart },
   { to: "/admin/health", label: "System Health", icon: HeartPulse },
@@ -74,6 +77,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 function Shell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const user = useAuthStore((s) => s.user);
+  const techOnly = isTechDeskUser(user);
   const navigate = useNavigate();
   const { resolved, toggleLightDark } = useTheme();
   const { rangeId, setRangeId, app, setApp } = useAdminFilters();
@@ -82,7 +86,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (techOnly || q.length < 2) {
       setHits(null);
       return;
     }
@@ -90,7 +94,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       void adminSearch({ data: { q } }).then((result) => setHits(result));
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [query, techOnly]);
 
   async function logout() {
     await authLogout();
@@ -99,10 +103,16 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="command-center flex h-dvh overflow-hidden bg-[#F4F7FC] text-[#0F172A] dark:bg-[#07111F] dark:text-slate-100">
-      <AdminSidebar pathname={pathname} />
+      <AdminSidebar pathname={pathname} techOnly={techOnly} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="z-20 flex h-14 shrink-0 flex-wrap items-center gap-2 border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur dark:border-white/10 dark:bg-[#0B1730]/90">
+          {techOnly ? (
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold">Tech Support</div>
+              <div className="text-[11px] text-slate-500">ERP and CRM tickets</div>
+            </div>
+          ) : (
           <div className="relative min-w-[220px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -150,33 +160,38 @@ function Shell({ children }: { children: React.ReactNode }) {
               </div>
             ) : null}
           </div>
-          <div className="flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700">
-            {(["all", "erp", "crm"] as AppFilter[]).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setApp(item)}
-                className={cn(
-                  "rounded-md px-2 py-1 uppercase",
-                  app === item && "bg-blue-600 text-white",
-                )}
+          )}
+          {techOnly ? null : (
+            <>
+              <div className="flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700">
+                {(["all", "erp", "crm"] as AppFilter[]).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setApp(item)}
+                    className={cn(
+                      "rounded-md px-2 py-1 uppercase",
+                      app === item && "bg-blue-600 text-white",
+                    )}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <select
+                value={rangeId}
+                onChange={(event) => setRangeId(event.target.value as RangeId)}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
               >
-                {item}
-              </button>
-            ))}
-          </div>
-          <select
-            value={rangeId}
-            onChange={(event) => setRangeId(event.target.value as RangeId)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-950"
-          >
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-            <Activity className="h-3.5 w-3.5" /> Live
-          </span>
+                <option value="7">Last 7 days</option>
+                <option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option>
+              </select>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                <Activity className="h-3.5 w-3.5" /> Live
+              </span>
+            </>
+          )}
           <button
             type="button"
             aria-label="Toggle theme"
@@ -207,17 +222,22 @@ function Shell({ children }: { children: React.ReactNode }) {
                 <div className="text-xs text-muted-foreground">{user?.email}</div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => void navigate({ to: "/admin/settings" })}>
-                <Settings className="mr-2 h-4 w-4" />
-                Admin settings
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {techOnly ? null : (
+                <>
+                  <DropdownMenuItem onClick={() => void navigate({ to: "/admin/settings" })}>
+                    <Settings className="mr-2 h-4 w-4" />
+                    Admin settings
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem onClick={() => void logout()} className="text-destructive focus:text-destructive">
                 <LogOut className="mr-2 h-4 w-4" />
                 Sign out
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {techOnly ? null : (
           <button
             type="button"
             onClick={() => {
@@ -229,6 +249,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           >
             <Shield className="h-4 w-4" />
           </button>
+          )}
         </header>
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3">{children}</main>
       </div>
@@ -236,8 +257,9 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function AdminSidebar({ pathname }: { pathname: string }) {
+function AdminSidebar({ pathname, techOnly }: { pathname: string; techOnly: boolean }) {
   const [collapsed, setCollapsed] = useState(true);
+  const items = techOnly ? NAV.filter((item) => item.to === "/admin/support") : NAV;
 
   useEffect(() => {
     try {
@@ -290,7 +312,9 @@ function AdminSidebar({ pathname }: { pathname: string }) {
           {!collapsed ? (
             <div className="min-w-0 flex-1 overflow-hidden">
               <div className="truncate text-sm font-semibold tracking-tight text-white">Buildesk</div>
-              <div className="truncate text-[10px] text-sidebar-foreground/70">Command Center</div>
+              <div className="truncate text-[10px] text-sidebar-foreground/70">
+                {techOnly ? "Tech Support" : "Command Center"}
+              </div>
             </div>
           ) : null}
         </div>
@@ -302,7 +326,7 @@ function AdminSidebar({ pathname }: { pathname: string }) {
             collapsed ? "items-center px-1" : "px-1.5",
           )}
         >
-          {NAV.map((item) => {
+          {items.map((item) => {
             const active =
               item.to === "/admin"
                 ? pathname === "/admin" || pathname === "/admin/"

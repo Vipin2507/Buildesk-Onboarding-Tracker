@@ -141,7 +141,8 @@ export function listDirectoryUsers() {
     .from(users)
     .all()
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((row) => toPublicUser(row));
+    .map((row) => toPublicUser(row))
+    .filter((row) => !row.techDesk);
 }
 
 export async function saveDirectoryUser(input: {
@@ -163,6 +164,7 @@ export async function saveDirectoryUser(input: {
   if (input.id) {
     const row = db.select().from(users).where(eq(users.id, input.id)).get();
     if (!row) throw new ApiError(404, "User not found");
+    if (row.techDesk) throw new ApiError(400, "Edit tech-team logins from the Tech team tab");
     const taken = db.select().from(users).where(eq(users.email, email)).get();
     if (taken && taken.id !== row.id) throw new ApiError(400, "Email already exists");
     const owner = Boolean(row.platformOwner);
@@ -207,6 +209,7 @@ export async function saveDirectoryUser(input: {
       role: input.role,
       productScope: input.productScope,
       platformOwner: false,
+      techDesk: false,
       active: input.active,
       phone: input.phone?.trim() || null,
       jobTitle: input.jobTitle?.trim() || null,
@@ -229,6 +232,7 @@ export function removeDirectoryUser(id: string) {
   const row = db.select().from(users).where(eq(users.id, id)).get();
   if (!row) throw new ApiError(404, "User not found");
   if (row.platformOwner) throw new ApiError(400, "The platform owner account cannot be deleted");
+  if (row.techDesk) throw new ApiError(400, "Delete tech-team logins from the Tech team tab");
   db.delete(users).where(eq(users.id, id)).run();
   writeAdminAudit(actor, "user.delete", "user", id, { email: row.email });
   return { ok: true };
@@ -413,7 +417,7 @@ export function recordSecurityEvent(input: {
   }
 }
 
-function writeAdminAudit(
+export function writeAdminAudit(
   admin: User,
   action: string,
   resourceType: string,
