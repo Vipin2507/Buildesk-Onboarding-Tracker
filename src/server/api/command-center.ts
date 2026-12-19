@@ -44,6 +44,14 @@ import {
   saveTechDeskAutomation,
   saveTechDeskUser,
 } from "@/server/lib/tech-desk";
+import {
+  createAnalystApiKey,
+  deleteAnalystApiKey,
+  getAnalystApiKey,
+  listAnalystApiKeys,
+  rotateAnalystApiKey,
+  updateAnalystApiKey,
+} from "@/server/lib/analyst-api";
 
 const rangeInput = z.object({
   from: z.string().min(4),
@@ -366,3 +374,71 @@ export const adminSaveTechDeskAutomation = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data }) => guard(() => saveTechDeskAutomation(data)));
+
+export const adminAnalystApiKeys = createServerFn({ method: "GET" }).handler(async () =>
+  guard(() => listAnalystApiKeys()),
+);
+
+export const adminAnalystApiKey = createServerFn({ method: "GET" })
+  .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
+  .handler(async ({ data }) => guard(() => getAnalystApiKey(data.id)));
+
+export const adminCreateAnalystApiKey = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        name: z.string().min(2),
+        analystName: z.string().min(2),
+        analystEmail: z.string().email(),
+        scopes: z.array(z.enum(["crm_payments", "erp_payments"])).min(1),
+        expiresAt: z.string().optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    try {
+      return resultOk(createAnalystApiKey(data));
+    } catch (error) {
+      if (error instanceof ApiError) return resultErr(error.message);
+      throw error;
+    }
+  });
+
+export const adminUpdateAnalystApiKey = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        id: z.string(),
+        name: z.string().min(2).optional(),
+        analystName: z.string().min(2).optional(),
+        analystEmail: z.string().email().optional(),
+        scopes: z.array(z.enum(["crm_payments", "erp_payments"])).min(1).optional(),
+        active: z.boolean().optional(),
+        expiresAt: z.string().nullable().optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    try {
+      const { id, ...patch } = data;
+      return resultOk(updateAnalystApiKey(id, patch));
+    } catch (error) {
+      if (error instanceof ApiError) return resultErr(error.message);
+      throw error;
+    }
+  });
+
+export const adminRotateAnalystApiKey = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
+  .handler(async ({ data }) => {
+    try {
+      return resultOk(rotateAnalystApiKey(data.id));
+    } catch (error) {
+      if (error instanceof ApiError) return resultErr(error.message);
+      throw error;
+    }
+  });
+
+export const adminDeleteAnalystApiKey = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
+  .handler(async ({ data }) => guard(() => deleteAnalystApiKey(data.id)));

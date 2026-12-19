@@ -1,14 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { CheckCircle2, Circle } from "lucide-react";
 import { toast } from "sonner";
 
 import { OverviewBoard } from "@/components/command-center/overview-board";
-import { TechTeamPanel } from "@/components/command-center/tech-team-panel";
-import { UserAdminPanel } from "@/components/command-center/user-admin-panel";
 import { downloadCsv, useAdminFilters } from "@/components/command-center/filters";
 import { EmployeesPage, EmployeeProfilePage } from "@/components/command-center/employee-intelligence";
-import { useAuthStore } from "@/stores";
 import {
   adminAudit,
   adminCrm,
@@ -16,13 +12,12 @@ import {
   adminEvents,
   adminHealth,
   adminReviewSecurity,
-  adminSaveSettings,
   adminSecurity,
   adminSessions,
-  adminSettings,
   adminWork,
 } from "@/server/api/command-center";
 
+export { SettingsPage } from "@/components/command-center/admin-settings-page";
 export { EmployeesPage, EmployeeProfilePage };
 export { ActivityPage } from "@/components/command-center/live-activity";
 export { AttendancePage } from "@/components/command-center/attendance-sessions";
@@ -295,121 +290,6 @@ export function AuditPage() {
         ])}
       />
     </Section>
-  );
-}
-
-export function SettingsPage() {
-  const owner = useAuthStore((s) => Boolean(s.user?.platformOwner));
-  const [tab, setTab] = useState<"monitor" | "users" | "tech">("monitor");
-  const query = useQuery({ queryKey: ["admin-settings"], queryFn: () => adminSettings() });
-  const client = useQueryClient();
-  const config = query.data?.success ? query.data.data : null;
-  const [form, setForm] = useState<null | typeof config>(null);
-  const current = form ?? config;
-  return (
-    <Section
-      title="Admin settings"
-      note="Only the platform owner can open Command Center. Tech team logins open Tech Support only."
-    >
-      {owner ? (
-        <div className="flex w-fit rounded-full border bg-white p-0.5 dark:bg-[#0E1C33]">
-          {(
-            [
-              { id: "monitor", label: "Monitoring" },
-              { id: "users", label: "Users" },
-              { id: "tech", label: "Tech team" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`h-7 rounded-full px-3 text-xs font-medium ${
-                tab === item.id ? "bg-[#009bff] text-white" : "text-slate-500"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {owner && tab === "users" ? <UserAdminPanel /> : null}
-      {owner && tab === "tech" ? <TechTeamPanel /> : null}
-      {!owner || tab === "monitor" ? (
-      current ? (
-        <form
-          className="grid max-w-lg gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void adminSaveSettings({ data: current }).then((result) => {
-              if (!result.success) toast.error(result.error);
-              else {
-                toast.success("Settings saved");
-                void client.invalidateQueries({ queryKey: ["admin-settings"] });
-                setForm(null);
-              }
-            });
-          }}
-        >
-          <Field
-            label="Heartbeat seconds"
-            value={current.heartbeatSeconds}
-            onChange={(value) => setForm({ ...current, heartbeatSeconds: value })}
-          />
-          <Field
-            label="Online window (minutes)"
-            value={current.onlineMinutes}
-            onChange={(value) => setForm({ ...current, onlineMinutes: value })}
-          />
-          <Field
-            label="Idle after (minutes without a page view)"
-            value={current.idleMinutes}
-            onChange={(value) => setForm({ ...current, idleMinutes: value })}
-          />
-          <Field
-            label="Failed logins before a high alert"
-            value={current.failedLoginThreshold}
-            onChange={(value) => setForm({ ...current, failedLoginThreshold: value })}
-          />
-          <Field
-            label="Retention note (days, stored only)"
-            value={current.retentionDays}
-            onChange={(value) => setForm({ ...current, retentionDays: value })}
-          />
-          <button
-            type="submit"
-            className="w-fit rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white"
-          >
-            Save
-          </button>
-        </form>
-      ) : (
-        <p className="text-sm text-slate-500">Loading settings…</p>
-      )
-      ) : null}
-    </Section>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label className="text-sm">
-      <span className="mb-1 block text-slate-500">{label}</span>
-      <input
-        type="number"
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="w-full rounded-lg border border-slate-200 px-3 py-1.5 dark:border-slate-700 dark:bg-slate-950"
-      />
-    </label>
   );
 }
 

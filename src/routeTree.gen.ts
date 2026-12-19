@@ -90,6 +90,7 @@ import { Route as PortalSlugDashboardRouteImport } from './routes/portal.$slug.d
 import { Route as PortalSlugProfileRouteImport } from './routes/portal.$slug.profile'
 import { Route as PortalSlugSolvedRouteImport } from './routes/portal.$slug.solved'
 import { Route as PortalSlugTicketsRouteImport } from './routes/portal.$slug.tickets'
+import { Route as AdminSettingsApiKeyIdRouteImport } from './routes/admin.settings.api.$keyId'
 import { Route as AuthGoogleCalendarCallbackRouteImport } from './routes/auth.google.calendar.callback'
 import { Route as CompaniesCompanyIdModulesModuleKeyRouteImport } from './routes/companies.$companyId.modules.$moduleKey'
 import { Route as CrmAccountsAccountIdIndexRouteImport } from './routes/crm.accounts.$accountId.index'
@@ -503,6 +504,11 @@ const PortalSlugTicketsRoute = PortalSlugTicketsRouteImport.update({
   path: '/tickets',
   getParentRoute: () => PortalSlugRoute,
 } as any)
+const AdminSettingsApiKeyIdRoute = AdminSettingsApiKeyIdRouteImport.update({
+  id: '/api/$keyId',
+  path: '/api/$keyId',
+  getParentRoute: () => AdminSettingsRoute,
+} as any)
 const AuthGoogleCalendarCallbackRoute =
   AuthGoogleCalendarCallbackRouteImport.update({
     id: '/auth/google/calendar/callback',
@@ -586,7 +592,7 @@ export interface FileRoutesByFullPath {
   '/admin/health': typeof AdminHealthRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/security': typeof AdminSecurityRoute
-  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/settings': typeof AdminSettingsRouteWithChildren
   '/admin/support': typeof AdminSupportRouteWithChildren
   '/admin/work': typeof AdminWorkRoute
   '/companies/$companyId': typeof CompaniesCompanyIdRouteWithChildren
@@ -628,6 +634,7 @@ export interface FileRoutesByFullPath {
   '/portal/$slug/solved': typeof PortalSlugSolvedRoute
   '/portal/$slug/tickets': typeof PortalSlugTicketsRouteWithChildren
   '/portal/$slug/': typeof PortalSlugIndexRoute
+  '/admin/settings/api/$keyId': typeof AdminSettingsApiKeyIdRoute
   '/auth/google/calendar/callback': typeof AuthGoogleCalendarCallbackRoute
   '/companies/$companyId/modules/$moduleKey': typeof CompaniesCompanyIdModulesModuleKeyRoute
   '/portal/$slug/academy/$tutorialId': typeof PortalSlugAcademyTutorialIdRoute
@@ -674,7 +681,7 @@ export interface FileRoutesByTo {
   '/admin/health': typeof AdminHealthRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/security': typeof AdminSecurityRoute
-  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/settings': typeof AdminSettingsRouteWithChildren
   '/admin/support': typeof AdminSupportRouteWithChildren
   '/admin/work': typeof AdminWorkRoute
   '/companies/$companyId': typeof CompaniesCompanyIdRouteWithChildren
@@ -714,6 +721,7 @@ export interface FileRoutesByTo {
   '/portal/$slug/solved': typeof PortalSlugSolvedRoute
   '/portal/$slug/tickets': typeof PortalSlugTicketsRouteWithChildren
   '/portal/$slug': typeof PortalSlugIndexRoute
+  '/admin/settings/api/$keyId': typeof AdminSettingsApiKeyIdRoute
   '/auth/google/calendar/callback': typeof AuthGoogleCalendarCallbackRoute
   '/companies/$companyId/modules/$moduleKey': typeof CompaniesCompanyIdModulesModuleKeyRoute
   '/portal/$slug/academy/$tutorialId': typeof PortalSlugAcademyTutorialIdRoute
@@ -763,7 +771,7 @@ export interface FileRoutesById {
   '/admin/health': typeof AdminHealthRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/security': typeof AdminSecurityRoute
-  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/settings': typeof AdminSettingsRouteWithChildren
   '/admin/support': typeof AdminSupportRouteWithChildren
   '/admin/work': typeof AdminWorkRoute
   '/companies/$companyId': typeof CompaniesCompanyIdRouteWithChildren
@@ -805,6 +813,7 @@ export interface FileRoutesById {
   '/portal/$slug/solved': typeof PortalSlugSolvedRoute
   '/portal/$slug/tickets': typeof PortalSlugTicketsRouteWithChildren
   '/portal/$slug/': typeof PortalSlugIndexRoute
+  '/admin/settings/api/$keyId': typeof AdminSettingsApiKeyIdRoute
   '/auth/google/calendar/callback': typeof AuthGoogleCalendarCallbackRoute
   '/companies/$companyId/modules/$moduleKey': typeof CompaniesCompanyIdModulesModuleKeyRoute
   '/portal/$slug/academy/$tutorialId': typeof PortalSlugAcademyTutorialIdRoute
@@ -897,6 +906,7 @@ export interface FileRouteTypes {
     | '/portal/$slug/solved'
     | '/portal/$slug/tickets'
     | '/portal/$slug/'
+    | '/admin/settings/api/$keyId'
     | '/auth/google/calendar/callback'
     | '/companies/$companyId/modules/$moduleKey'
     | '/portal/$slug/academy/$tutorialId'
@@ -983,6 +993,7 @@ export interface FileRouteTypes {
     | '/portal/$slug/solved'
     | '/portal/$slug/tickets'
     | '/portal/$slug'
+    | '/admin/settings/api/$keyId'
     | '/auth/google/calendar/callback'
     | '/companies/$companyId/modules/$moduleKey'
     | '/portal/$slug/academy/$tutorialId'
@@ -1073,6 +1084,7 @@ export interface FileRouteTypes {
     | '/portal/$slug/solved'
     | '/portal/$slug/tickets'
     | '/portal/$slug/'
+    | '/admin/settings/api/$keyId'
     | '/auth/google/calendar/callback'
     | '/companies/$companyId/modules/$moduleKey'
     | '/portal/$slug/academy/$tutorialId'
@@ -1686,6 +1698,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PortalSlugTicketsRouteImport
       parentRoute: typeof PortalSlugRoute
     }
+    '/admin/settings/api/$keyId': {
+      id: '/admin/settings/api/$keyId'
+      path: '/api/$keyId'
+      fullPath: '/admin/settings/api/$keyId'
+      preLoaderRoute: typeof AdminSettingsApiKeyIdRouteImport
+      parentRoute: typeof AdminSettingsRoute
+    }
     '/auth/google/calendar/callback': {
       id: '/auth/google/calendar/callback'
       path: '/auth/google/calendar/callback'
@@ -1750,6 +1769,18 @@ const AdminEmployeesRouteWithChildren = AdminEmployeesRoute._addFileChildren(
   AdminEmployeesRouteChildren,
 )
 
+interface AdminSettingsRouteChildren {
+  AdminSettingsApiKeyIdRoute: typeof AdminSettingsApiKeyIdRoute
+}
+
+const AdminSettingsRouteChildren: AdminSettingsRouteChildren = {
+  AdminSettingsApiKeyIdRoute: AdminSettingsApiKeyIdRoute,
+}
+
+const AdminSettingsRouteWithChildren = AdminSettingsRoute._addFileChildren(
+  AdminSettingsRouteChildren,
+)
+
 interface AdminSupportRouteChildren {
   AdminSupportTicketIdRoute: typeof AdminSupportTicketIdRoute
 }
@@ -1772,7 +1803,7 @@ interface AdminRouteChildren {
   AdminHealthRoute: typeof AdminHealthRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminSecurityRoute: typeof AdminSecurityRoute
-  AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminSettingsRoute: typeof AdminSettingsRouteWithChildren
   AdminSupportRoute: typeof AdminSupportRouteWithChildren
   AdminWorkRoute: typeof AdminWorkRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -1788,7 +1819,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminHealthRoute: AdminHealthRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminSecurityRoute: AdminSecurityRoute,
-  AdminSettingsRoute: AdminSettingsRoute,
+  AdminSettingsRoute: AdminSettingsRouteWithChildren,
   AdminSupportRoute: AdminSupportRouteWithChildren,
   AdminWorkRoute: AdminWorkRoute,
   AdminIndexRoute: AdminIndexRoute,

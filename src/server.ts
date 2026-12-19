@@ -11,6 +11,7 @@ import {
 import { handleDbBackupRequest } from "./server/lib/db-backup-storage";
 import { handleCrmAccountDocumentRequest } from "./server/lib/crm-account-document-storage";
 import { handleProjectFileRequest } from "./server/lib/project-file-storage";
+import { handleAnalystPaymentsRequest } from "./server/lib/analyst-api";
 import { startCrmReminderScheduler } from "./server/crm-reminder-scheduler";
 import { startCrmUsageScheduler } from "./server/crm-usage-scheduler";
 import { startDbBackupScheduler } from "./server/db-backup-scheduler";
@@ -95,6 +96,9 @@ export default {
       }
       if (url.pathname.startsWith("/api/db-backups/")) {
         return handleDbBackupRequest(request);
+      }
+      if (url.pathname === "/api/v1/payments" || url.pathname.startsWith("/api/v1/payments/")) {
+        return handleAnalystPaymentsRequest(request);
       }
 
       const handler = await getServerEntry();

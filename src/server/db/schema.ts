@@ -1740,3 +1740,42 @@ export const adminAuditLogs = sqliteTable(
   },
   (t) => [index("admin_audit_logs_created_idx").on(t.createdAt)],
 );
+
+/** Read-only analyst API keys for CRM and ERP payment data. */
+export const analystApiKeys = sqliteTable(
+  "analyst_api_keys",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    analystName: text("analyst_name").notNull(),
+    analystEmail: text("analyst_email").notNull(),
+    keyPrefix: text("key_prefix").notNull(),
+    keyHash: text("key_hash").notNull(),
+    scopesJson: text("scopes_json").notNull().default("[]"),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    expiresAt: text("expires_at"),
+    lastUsedAt: text("last_used_at"),
+    createdBy: text("created_by").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("analyst_api_keys_hash_idx").on(t.keyHash),
+    index("analyst_api_keys_prefix_idx").on(t.keyPrefix),
+  ],
+);
+
+export const analystApiUsage = sqliteTable(
+  "analyst_api_usage",
+  {
+    id: text("id").primaryKey(),
+    keyId: text("key_id")
+      .notNull()
+      .references(() => analystApiKeys.id, { onDelete: "cascade" }),
+    method: text("method").notNull(),
+    path: text("path").notNull(),
+    status: integer("status").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("analyst_api_usage_key_idx").on(t.keyId), index("analyst_api_usage_created_idx").on(t.createdAt)],
+);

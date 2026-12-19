@@ -1895,5 +1895,44 @@ if (!tableExists("crm_account_seat_sheets")) {
   console.log("+ CREATE TABLE crm_account_seat_sheets");
 }
 
+if (!tableExists("analyst_api_keys")) {
+  sqlite.exec(`
+    CREATE TABLE analyst_api_keys (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      analyst_name TEXT NOT NULL,
+      analyst_email TEXT NOT NULL,
+      key_prefix TEXT NOT NULL,
+      key_hash TEXT NOT NULL,
+      scopes_json TEXT NOT NULL DEFAULT '[]',
+      active INTEGER NOT NULL DEFAULT 1,
+      expires_at TEXT,
+      last_used_at TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS analyst_api_keys_hash_idx ON analyst_api_keys(key_hash);
+    CREATE INDEX IF NOT EXISTS analyst_api_keys_prefix_idx ON analyst_api_keys(key_prefix);
+  `);
+  console.log("+ CREATE TABLE analyst_api_keys");
+}
+
+if (!tableExists("analyst_api_usage")) {
+  sqlite.exec(`
+    CREATE TABLE analyst_api_usage (
+      id TEXT PRIMARY KEY NOT NULL,
+      key_id TEXT NOT NULL REFERENCES analyst_api_keys(id) ON DELETE CASCADE,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS analyst_api_usage_key_idx ON analyst_api_usage(key_id);
+    CREATE INDEX IF NOT EXISTS analyst_api_usage_created_idx ON analyst_api_usage(created_at);
+  `);
+  console.log("+ CREATE TABLE analyst_api_usage");
+}
+
 sqlite.close();
 console.log("db:ensure complete");
