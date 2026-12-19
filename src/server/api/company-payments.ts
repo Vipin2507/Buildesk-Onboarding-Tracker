@@ -53,8 +53,10 @@ export const applyErpPaymentsSheet = createServerFn({ method: "POST" })
             z.object({
               companyId: z.string().min(1),
               projectId: z.string().min(1).optional(),
+              applyToAllProjects: z.boolean().optional(),
               email: z.string().max(200).optional(),
               quantity: z.number().nullable().optional(),
+              pricePerProject: z.number().nullable().optional(),
               dealValue: z.number().nullable().optional(),
               dealValueWithGst: z.number().nullable().optional(),
               payableDeal: z.number().nullable().optional(),

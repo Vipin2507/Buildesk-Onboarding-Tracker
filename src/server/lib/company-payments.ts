@@ -441,8 +441,10 @@ export function getProjectPaymentsSnapshot(projectId: string): ProjectPaymentsSn
 export type ErpPaymentsSheetApplyRow = {
   companyId: string;
   projectId?: string;
+  applyToAllProjects?: boolean;
   email?: string;
   quantity?: number | null;
+  pricePerProject?: number | null;
   dealValue?: number | null;
   dealValueWithGst?: number | null;
   payableDeal?: number | null;
@@ -460,12 +462,14 @@ export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
   for (const row of rows) {
     const company = requireCompany(row.companyId);
     const now = nowIso();
-    if (row.projectId) {
-      const project = requireProject(row.projectId);
+    const targets = row.applyToAllProjects || !row.projectId
+      ? companyProjects(company.id)
+      : [requireProject(row.projectId)];
+    const deal = row.pricePerProject ?? row.payableDeal;
+    for (const project of targets) {
       if (project.companyId !== company.id) {
         throw new ApiError(400, "Project does not belong to this company");
       }
-      const deal = row.payableDeal;
       db.update(t.projects)
         .set({
           dealSize: deal ?? project.dealSize,
@@ -507,17 +511,12 @@ export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
 
   for (const companyId of touched) {
     const projects = companyProjects(companyId);
-    if (projects.length > 1) {
+    if (projects.length > 0) {
       const deal = projects.reduce((sum, project) => sum + num(project.dealSize), 0);
-      const quantity = rows
-        .filter((row) => row.companyId === companyId)
-        .reduce((sum, row) => sum + (row.quantity ?? 0), 0);
       getDb()
         .update(t.companies)
         .set({
           dealSize: String(deal),
-          amountWithGst: String(deal),
-          usersPurchased: quantity || undefined,
           updatedAt: nowIso(),
         })
         .where(eq(t.companies.id, companyId))

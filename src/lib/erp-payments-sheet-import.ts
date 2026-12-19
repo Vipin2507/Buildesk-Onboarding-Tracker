@@ -60,8 +60,7 @@ export type ErpPaymentsSheetRawRow = {
 export type ErpPaymentsSheetPlanRow = ErpPaymentsSheetRawRow & {
   companyId?: string;
   companyName?: string;
-  projectId?: string;
-  matchedProjectName?: string;
+  projectCount?: number;
   action: "update" | "pick" | "skip" | "error";
   reason?: string;
 };
@@ -186,15 +185,6 @@ function findCompanies(client: string, email: string, companies: Company[]) {
   return companies.filter((company) => company.email.trim().toLowerCase() === mail);
 }
 
-function findProjects(projectName: string, companyId: string, projects: Project[]) {
-  const owned = projects.filter((project) => project.companyId === companyId);
-  const name = normalizeCompanyName(projectName);
-  if (!name) return owned.length === 1 ? owned : [];
-  const exact = owned.filter((project) => normalizeCompanyName(project.name) === name);
-  if (exact.length > 0) return exact;
-  return owned.filter((project) => normalizeCompanyName(project.name).includes(name) || name.includes(normalizeCompanyName(project.name)));
-}
-
 export function buildErpPaymentsSheetPlan(
   rawRows: ErpPaymentsSheetRawRow[],
   companies: Company[],
@@ -219,25 +209,12 @@ export function buildErpPaymentsSheetPlan(
       };
     }
     const company = companyMatches[0]!;
-    const projectMatches = pick?.projectId
-      ? projects.filter((project) => project.id === pick.projectId && project.companyId === company.id)
-      : findProjects(raw.projectName, company.id, projects);
-    if (raw.projectName && projectMatches.length !== 1) {
-      return {
-        ...raw,
-        companyId: company.id,
-        companyName: company.name,
-        action: "pick" as const,
-        reason: projectMatches.length === 0 ? "Project not found" : "More than one project matches",
-      };
-    }
-    const project = projectMatches[0];
+    const projectCount = projects.filter((project) => project.companyId === company.id).length;
     return {
       ...raw,
       companyId: company.id,
       companyName: company.name,
-      projectId: project?.id,
-      matchedProjectName: project?.name,
+      projectCount,
       action: "update" as const,
     };
   });
@@ -253,9 +230,14 @@ export function buildErpPaymentsSheetPlan(
   };
 }
 
-export function payableDeal(row: Pick<ErpPaymentsSheetRawRow, "dealValue" | "dealValueWithGst" | "quantity" | "pricePerProject">) {
-  if (row.dealValueWithGst != null) return row.dealValueWithGst;
+/** Price per project is the common deal for every project under the company. */
+export function projectPrice(row: Pick<ErpPaymentsSheetRawRow, "dealValue" | "dealValueWithGst" | "quantity" | "pricePerProject">) {
+  if (row.pricePerProject != null) return row.pricePerProject;
   if (row.dealValue != null) return row.dealValue;
-  if (row.quantity != null && row.pricePerProject != null) return row.quantity * row.pricePerProject;
+  if (row.dealValueWithGst != null) return row.dealValueWithGst;
   return null;
+}
+
+export function payableDeal(row: Pick<ErpPaymentsSheetRawRow, "dealValue" | "dealValueWithGst" | "quantity" | "pricePerProject">) {
+  return projectPrice(row);
 }

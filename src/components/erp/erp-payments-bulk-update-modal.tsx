@@ -17,7 +17,7 @@ import {
   buildErpPaymentsSheetPlan,
   downloadErpPaymentsSheetTemplate,
   parseErpPaymentsSheetFile,
-  payableDeal,
+  projectPrice,
   type ErpPaymentsPickOverrides,
   type ErpPaymentsSheetRawRow,
 } from "@/lib/erp-payments-sheet-import";
@@ -80,7 +80,7 @@ export function ErpPaymentsBulkUpdateModal({
       const preview = buildErpPaymentsSheetPlan(rows, companies, projects, {});
       if (preview.summary.update === 0) {
         toast.message("No rows matched yet", {
-          description: "Pick the company and project for unmatched rows, or check the client names.",
+          description: "Pick the company for unmatched rows, or check the client names.",
         });
       }
     } catch (error) {
@@ -105,12 +105,13 @@ export function ErpPaymentsBulkUpdateModal({
         data: {
           rows: rows.map((row) => ({
             companyId: row.companyId!,
-            projectId: row.projectId,
+            applyToAllProjects: true,
             email: row.email || undefined,
             quantity: row.quantity,
+            pricePerProject: row.pricePerProject,
             dealValue: row.dealValue,
             dealValueWithGst: row.dealValueWithGst,
-            payableDeal: payableDeal(row),
+            payableDeal: projectPrice(row),
             startDate: row.startDate,
             endDate: row.endDate,
             paymentStatus: row.paymentStatus,
@@ -140,9 +141,8 @@ export function ErpPaymentsBulkUpdateModal({
         <AlertDialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <AlertDialogTitle>Bulk update payments</AlertDialogTitle>
           <AlertDialogDescription>
-            Upload the ERP payments sheet with Client, Project name, Deal value, Deal value with GST,
-            dates, and Fully paid/Partially paid. Rows update existing companies and projects only.
-            Recorded payment history stays as it is.
+            Upload the ERP payments sheet. Client matches the company. Price per project is applied
+            to every project under that company. Recorded payment history stays as it is.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -191,8 +191,8 @@ export function ErpPaymentsBulkUpdateModal({
               <Upload className="mb-2 h-8 w-8 text-muted-foreground" />
               <p className="text-sm font-medium">Drop the payments Excel file here</p>
               <p className="mt-1 max-w-xl text-[11px] text-muted-foreground">
-                Client and Project name match existing records. Deal value with GST becomes the project deal.
-                Fully paid sets received to that deal. Partially paid keeps the current received amount.
+                Client matches the company. Price per project is set on every project of that company.
+                Fully paid sets received to that price. Partially paid keeps the current received amount.
               </p>
             </button>
           ) : null}
@@ -221,14 +221,13 @@ export function ErpPaymentsBulkUpdateModal({
                       <th className="px-2 py-2">Client</th>
                       <th className="px-2 py-2">Project</th>
                       <th className="px-2 py-2">Match</th>
-                      <th className="px-2 py-2">Deal with GST</th>
+                      <th className="px-2 py-2">Price per project</th>
                       <th className="px-2 py-2">Status</th>
                       <th className="px-2 py-2">Result</th>
                     </tr>
                   </thead>
                   <tbody>
                     {plan.rows.map((row) => {
-                      const companyProjects = projects.filter((project) => project.companyId === (picks[row.rowNumber]?.companyId ?? row.companyId));
                       return (
                         <tr key={row.rowNumber} className="border-b align-top last:border-0">
                           <td className="px-2 py-2 tabular-nums">{row.rowNumber}</td>
@@ -259,35 +258,19 @@ export function ErpPaymentsBulkUpdateModal({
                                     </option>
                                   ))}
                                 </select>
-                                <select
-                                  className="h-8 w-full min-w-[12rem] rounded-md border bg-background px-2 text-xs"
-                                  value={picks[row.rowNumber]?.projectId ?? row.projectId ?? ""}
-                                  onChange={(event) => {
-                                    const value = event.target.value;
-                                    setPicks((prev) => ({
-                                      ...prev,
-                                      [row.rowNumber]: {
-                                        ...prev[row.rowNumber],
-                                        companyId: prev[row.rowNumber]?.companyId ?? row.companyId,
-                                        projectId: value || undefined,
-                                      },
-                                    }));
-                                  }}
-                                >
-                                  <option value="">Choose project…</option>
-                                  {companyProjects.map((project) => (
-                                    <option key={project.id} value={project.id}>
-                                      {project.name}
-                                    </option>
-                                  ))}
-                                </select>
+                                {row.action === "update" ? (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    Applies to all {row.projectCount ?? 0}{" "}
+                                    {(row.projectCount ?? 0) === 1 ? "project" : "projects"}
+                                  </span>
+                                ) : null}
                               </div>
                             ) : (
                               <span className="text-muted-foreground">—</span>
                             )}
                           </td>
                           <td className="px-2 py-2 tabular-nums">
-                            {payableDeal(row) != null ? formatInr(payableDeal(row)!) : "—"}
+                            {projectPrice(row) != null ? formatInr(projectPrice(row)!) : "—"}
                           </td>
                           <td className="px-2 py-2">{row.paymentStatus ?? "—"}</td>
                           <td className="px-2 py-2">
@@ -300,7 +283,7 @@ export function ErpPaymentsBulkUpdateModal({
                               )}
                             >
                               {row.action === "update"
-                                ? `${row.companyName}${row.matchedProjectName ? ` · ${row.matchedProjectName}` : ""}`
+                                ? `${row.companyName} · all projects`
                                 : row.reason}
                             </span>
                           </td>
