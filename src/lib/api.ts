@@ -74,6 +74,7 @@ export {
 
 export {
   listUsers,
+  listTechDeskAssignees,
   createUser,
   updateUser,
   setUserPassword,

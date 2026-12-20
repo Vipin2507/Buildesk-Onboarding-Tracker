@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ArrowLeft, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -16,6 +16,7 @@ import {
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useDetailLoading } from "@/hooks/use-detail-loading";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
+import { isTechDeskAssignee } from "@/lib/product-scope";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import { supportPriorityDot, supportStatusPill, supportTypePill } from "@/components/crm/support/crm-support-visual";
 import { cn, formatDate } from "@/lib/utils";
@@ -44,10 +45,6 @@ function CrmSupportTicketDetail() {
   const users = useUserStore((s) => s.users);
   const linkedDesign = useDesignTicketStore((s) =>
     ticket?.sourceDesignTicketId ? s.getById(ticket.sourceDesignTicketId) : undefined,
-  );
-  const crmUsers = useMemo(
-    () => users.filter((u) => u.active && (u.productScope === "crm" || u.role === "Admin")),
-    [users],
   );
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -202,7 +199,9 @@ function CrmSupportTicketDetail() {
                   }
                 >
                   <option value="">Unassigned</option>
-                  {crmUsers.map((u) => (
+                  {users
+                    .filter((u) => isTechDeskAssignee(u) || u.id === ticket.assignedUserId)
+                    .map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
                     </option>

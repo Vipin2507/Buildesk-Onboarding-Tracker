@@ -769,7 +769,7 @@ function TicketsTab({ companyId }: { companyId: string }) {
               raisedOn: today,
               eta: today,
               developerId: currentUser?.id ?? "",
-              assignedUserId: currentUser?.id,
+              assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
             });
             setTitle("");
             setDescription("");

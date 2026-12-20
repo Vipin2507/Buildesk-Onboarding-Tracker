@@ -112,6 +112,7 @@ type DesignTicketState = {
   linkToSupportDesk: (
     ticketId: string,
     actorName: string,
+    assignedUserId: string,
   ) => { supportTicketId: string; alreadyLinked: boolean } | null;
   deleteTicket: (ticketId: string) => void;
   getById: (id: string) => DesignTicket | undefined;
@@ -332,9 +333,10 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
       if (updated) syncLinkedSupportTicketStatus(updated, status);
     },
 
-    linkToSupportDesk: (ticketId, actorName) => {
+    linkToSupportDesk: (ticketId, actorName, assignedUserId) => {
       const design = get().getById(ticketId);
       if (!design) return null;
+      if (!assignedUserId) return null;
 
       if (design.supportTicketId) {
         return { supportTicketId: design.supportTicketId, alreadyLinked: true };
@@ -364,7 +366,7 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
         companyId: design.companyId,
         projectId: isCrm ? CRM_TICKET_PROJECT_ID : "",
         description,
-        assignedUserId: design.assigneeId,
+        assignedUserId,
         sourceDesignTicketId: design.id,
         resolutionStatus:
           design.status === "resolved" || design.status === "closed" ? "Resolved" : "Not Resolved",

@@ -218,14 +218,42 @@ function ticketClientName(ticket: Pick<Ticket, "projectId" | "companyId">) {
   return getDb().select().from(companies).where(eq(companies.id, ticket.companyId)).get()?.name ?? "ERP company";
 }
 
-function activeTechUsers() {
+export function isTechDeskExecutive(user: { techDesk?: boolean | number | null; platformOwner?: boolean | number | null }) {
+  return Boolean(user.techDesk) && !user.platformOwner;
+}
+
+export function listActiveTechDeskAssignees() {
   ensureTechDeskSchema();
   return getDb()
     .select()
     .from(users)
     .all()
     .filter((row) => row.techDesk && row.active)
+    .sort((a, b) => a.name.localeCompare(b.name))
     .map((row) => toPublicUser(row));
+}
+
+export function requireTechDeskAssignee(userId: string | null | undefined) {
+  if (!userId) return;
+  ensureTechDeskSchema();
+  const row = getDb().select().from(users).where(eq(users.id, userId)).get();
+  if (!row || !row.active || !row.techDesk) {
+    throw new ApiError(400, "Assignee must be an active tech executive");
+  }
+}
+
+export function assertTechDeskTicketAccess(
+  user: { id: string; techDesk?: boolean | number | null; platformOwner?: boolean | number | null },
+  ticket: { assignedUserId?: string | null },
+) {
+  if (!isTechDeskExecutive(user)) return;
+  if (ticket.assignedUserId !== user.id) {
+    throw new ApiError(404, "Ticket not found");
+  }
+}
+
+function activeTechUsers() {
+  return listActiveTechDeskAssignees();
 }
 
 function recipientEmails(members: User[], extra: string[]) {

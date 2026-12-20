@@ -13,6 +13,17 @@ function mapEmployeeRoleToUserRole(role: string): "Admin" | "Manager" | "Viewer"
   return "Viewer";
 }
 
+export const listTechDeskAssignees = createServerFn({ method: "GET" }).handler(async () => {
+  requireUser();
+  const { listActiveTechDeskAssignees } = await import("@/server/lib/tech-desk");
+  return listActiveTechDeskAssignees().map((user) => ({
+    id: user.id,
+    name: user.name,
+    active: user.active,
+    techDesk: true as const,
+  }));
+});
+
 export const listUsers = createServerFn({ method: "GET" }).handler(async () => {
   const user = requireUser();
   const role = (user.role ?? "").trim().toLowerCase();

@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { isCrmTicket } from "@/lib/crm-tickets";
+import { isTechDeskAssignee } from "@/lib/product-scope";
 import { isTicketOpen } from "@/lib/tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import { cn, formatDate } from "@/lib/utils";
@@ -199,7 +200,7 @@ function ErpSupportDeskPage() {
   ].filter(Boolean).length;
 
   const assignees = useMemo(
-    () => users.filter((u) => u.active && (u.productScope !== "crm" || u.role === "Admin")),
+    () => users.filter((u) => isTechDeskAssignee(u)),
     [users],
   );
   const companyOptions = useMemo(
@@ -258,7 +259,7 @@ function ErpSupportDeskPage() {
       raisedOn: today,
       eta: today,
       developerId: currentUser?.id ?? "",
-      assignedUserId: currentUser?.id,
+      assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
     });
     toast.success("Ticket created");
     setCreateOpen(false);
@@ -755,7 +756,7 @@ function ErpSupportDeskPage() {
           </div>
           {assignees.length ? (
             <p className="text-[11px] text-muted-foreground">
-              Assigned to you by default. Reassign from the ticket detail.
+              Assign a tech executive from the ticket detail.
             </p>
           ) : null}
         </div>

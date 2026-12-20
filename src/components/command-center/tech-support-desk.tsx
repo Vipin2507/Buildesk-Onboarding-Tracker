@@ -45,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
+import { isTechDeskAssignee, isTechDeskUser } from "@/lib/product-scope";
 import { isTicketOpen } from "@/lib/tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import { cn, formatDate } from "@/lib/utils";
@@ -204,7 +205,7 @@ export function TechSupportLayout() {
 function TechSupportDeskPage() {
   const navigate = useNavigate();
   const tableRef = useRef<HTMLDivElement>(null);
-  const tickets = useTicketStore((s) => s.tickets);
+  const allTickets = useTicketStore((s) => s.tickets);
   const addTicket = useTicketStore((s) => s.addTicket);
   const updateTicket = useTicketStore((s) => s.updateTicket);
   const companies = useCompanyStore((s) => s.companies);
@@ -242,8 +243,12 @@ function TechSupportDeskPage() {
     [accounts, companies],
   );
 
+  const tickets = useMemo(() => {
+    if (!isTechDeskUser(currentUser)) return allTickets;
+    return allTickets.filter((ticket) => ticket.assignedUserId === currentUser?.id);
+  }, [allTickets, currentUser]);
   const techUsers = useMemo(
-    () => users.filter((user) => user.active && (user.techDesk || user.platformOwner)),
+    () => users.filter((user) => isTechDeskAssignee(user)),
     [users],
   );
   const userName = useCallback(
@@ -502,25 +507,31 @@ function TechSupportDeskPage() {
             ]}
           />
         </DesignTicketFilterField>
-        <DesignTicketFilterField label="Assignee">
-          <DesignTicketSelect
-            compact
-            value={assigneeFilter}
-            onChange={(value) => setFilter({ assigneeFilter: value })}
-            options={[
-              { value: "all", label: "All assignees" },
-              { value: "unassigned", label: "Unassigned" },
-              ...techUsers.map((user) => ({ value: user.id, label: user.name })),
-            ]}
-          />
-        </DesignTicketFilterField>
+        {isTechDeskUser(currentUser) ? null : (
+          <DesignTicketFilterField label="Assignee">
+            <DesignTicketSelect
+              compact
+              value={assigneeFilter}
+              onChange={(value) => setFilter({ assigneeFilter: value })}
+              options={[
+                { value: "all", label: "All assignees" },
+                { value: "unassigned", label: "Unassigned" },
+                ...techUsers.map((user) => ({ value: user.id, label: user.name })),
+              ]}
+            />
+          </DesignTicketFilterField>
+        )}
       </DesignTicketFilterBar>
 
       <div ref={tableRef}>
         {tickets.length === 0 ? (
           <EmptyState
-            title="No support tickets yet"
-            description="ERP and CRM support tickets appear here for the tech team."
+            title={isTechDeskUser(currentUser) ? "No tickets assigned to you" : "No support tickets yet"}
+            description={
+              isTechDeskUser(currentUser)
+                ? "Tickets assigned to you from ERP or CRM Support Desk appear here."
+                : "ERP and CRM support tickets appear here for the tech team."
+            }
             actionLabel="New ticket"
             onAction={() => setCreateOpen(true)}
           />

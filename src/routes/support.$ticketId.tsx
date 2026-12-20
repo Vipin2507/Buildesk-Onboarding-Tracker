@@ -469,7 +469,9 @@ function TicketDetail() {
             className="h-9 rounded-md border border-input bg-card px-3 text-sm"
           >
             <option value="">Unassigned internal owner</option>
-            {users.map((user) => (
+            {users
+              .filter((user) => user.techDesk || user.id === form.watch("assignedUserId"))
+              .map((user) => (
               <option key={user.id} value={user.id}>
                 {user.name}
               </option>

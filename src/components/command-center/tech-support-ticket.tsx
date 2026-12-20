@@ -17,9 +17,11 @@ import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useDetailLoading } from "@/hooks/use-detail-loading";
 import { isCrmTicket } from "@/lib/crm-tickets";
+import { isTechDeskAssignee, isTechDeskUser } from "@/lib/product-scope";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import { cn, formatDate } from "@/lib/utils";
 import {
+  useAuthStore,
   useCompanyStore,
   useCrmAccountStore,
   useTicketActivities,
@@ -37,13 +39,14 @@ export function TechSupportTicketPage({ ticketId }: { ticketId: string }) {
   const companies = useCompanyStore((s) => s.companies);
   const accounts = useCrmAccountStore((s) => s.accounts);
   const users = useUserStore((s) => s.users);
+  const currentUser = useAuthStore((s) => s.user);
   const techUsers = useMemo(
-    () => users.filter((user) => user.active && (user.techDesk || user.platformOwner)),
-    [users],
+    () => users.filter((user) => isTechDeskAssignee(user) || user.id === ticket?.assignedUserId),
+    [users, ticket?.assignedUserId],
   );
 
   if (loading) return <DetailPageSkeleton />;
-  if (!ticket) {
+  if (!ticket || (isTechDeskUser(currentUser) && ticket.assignedUserId !== currentUser?.id)) {
     return <EntityNotFound entity="Ticket" listPath="/admin/support" listLabel="Tech Support" />;
   }
 

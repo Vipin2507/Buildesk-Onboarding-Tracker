@@ -10,6 +10,13 @@ export function isTechDeskUser(
   return Boolean(user?.techDesk) && !user?.platformOwner;
 }
 
+/** Active tech-team logins that can own Support Desk tickets. */
+export function isTechDeskAssignee(
+  user: Pick<User, "active" | "techDesk"> | null | undefined,
+): boolean {
+  return Boolean(user?.active && user.techDesk);
+}
+
 export function homePathForUser(
   user: Pick<User, "productScope" | "techDesk" | "platformOwner"> | null | undefined,
 ): "/" | "/crm" | "/admin/support" {

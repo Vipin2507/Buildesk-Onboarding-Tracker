@@ -3,7 +3,12 @@ import { asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { requirePermission } from "@/server/auth/permissions";
-import { notifyTechDeskTicket } from "@/server/lib/tech-desk";
+import {
+  assertTechDeskTicketAccess,
+  isTechDeskExecutive,
+  notifyTechDeskTicket,
+  requireTechDeskAssignee,
+} from "@/server/lib/tech-desk";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import {
   appendAutomationLogToConfig,
@@ -90,22 +95,26 @@ function addTicketActivity(
 }
 
 export const listTickets = createServerFn({ method: "GET" }).handler(async () => {
-  requireUser();
-  return getDb()
+  const user = requireUser();
+  const rows = getDb()
     .select()
     .from(t.tickets)
     .orderBy(asc(t.tickets.id))
     .all()
     .map((row) => mapTicket(row as Record<string, unknown>));
+  if (!isTechDeskExecutive(user)) return rows;
+  return rows.filter((ticket) => ticket.assignedUserId === user.id);
 });
 
 export const getTicket = createServerFn({ method: "GET" })
   .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
   .handler(async ({ data }) => {
-    requireUser();
+    const user = requireUser();
     const row = getDb().select().from(t.tickets).where(eq(t.tickets.id, data.id)).get();
     if (!row) throw new ApiError(404, "Ticket not found");
-    return mapTicket(row as Record<string, unknown>);
+    const ticket = mapTicket(row as Record<string, unknown>);
+    assertTechDeskTicketAccess(user, ticket);
+    return ticket;
   });
 
 export const listTicketActivities = createServerFn({ method: "GET" })
@@ -113,15 +122,25 @@ export const listTicketActivities = createServerFn({ method: "GET" })
     z.object({ ticketId: z.string().optional() }).optional().parse(data ?? {}),
   )
   .handler(async ({ data }) => {
-    requireUser();
+    const user = requireUser();
     const rows = getDb()
       .select()
       .from(t.ticketActivities)
       .orderBy(desc(t.ticketActivities.createdAt))
       .all();
-    return (data?.ticketId ? rows.filter((row) => row.ticketId === data.ticketId) : rows).map(
-      (row) => mapTicketActivity(row as Record<string, unknown>),
-    );
+    let visible = data?.ticketId ? rows.filter((row) => row.ticketId === data.ticketId) : rows;
+    if (isTechDeskExecutive(user)) {
+      const allowed = new Set(
+        getDb()
+          .select()
+          .from(t.tickets)
+          .all()
+          .filter((ticket) => ticket.assignedUserId === user.id)
+          .map((ticket) => ticket.id),
+      );
+      visible = visible.filter((row) => allowed.has(row.ticketId));
+    }
+    return visible.map((row) => mapTicketActivity(row as Record<string, unknown>));
   });
 
 export const createTicket = createServerFn({ method: "POST" })
@@ -130,6 +149,10 @@ export const createTicket = createServerFn({ method: "POST" })
     const user = requirePermission("manageTickets");
     const now = nowIso();
     const { id: clientId, ...input } = data;
+    if (isTechDeskExecutive(user)) {
+      input.assignedUserId = user.id;
+    }
+    requireTechDeskAssignee(input.assignedUserId);
     const id = clientId ?? `TKT-${newId().slice(0, 8).toUpperCase()}`;
     const resolutionStatus =
       input.status === "Resolved" || input.status === "Closed"
@@ -192,7 +215,11 @@ export const updateTicket = createServerFn({ method: "POST" })
     const db = getDb();
     const existing = db.select().from(t.tickets).where(eq(t.tickets.id, data.id)).get();
     if (!existing) throw new ApiError(404, "Ticket not found");
+    assertTechDeskTicketAccess(user, existing);
     const { updateRemark, id: _ignoredId, ...requested } = data.patch;
+    if (requested.assignedUserId !== undefined) {
+      requireTechDeskAssignee(requested.assignedUserId || null);
+    }
     const now = nowIso();
     const etaChanged = requested.eta !== undefined && requested.eta !== existing.eta;
     const backendJustAssigned =
@@ -298,7 +325,10 @@ export const updateTicket = createServerFn({ method: "POST" })
 export const deleteTicket = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) => z.object({ id: z.string() }).parse(data))
   .handler(async ({ data }) => {
-    requirePermission("manageTickets");
+    const user = requirePermission("manageTickets");
+    const existing = getDb().select().from(t.tickets).where(eq(t.tickets.id, data.id)).get();
+    if (!existing) throw new ApiError(404, "Ticket not found");
+    assertTechDeskTicketAccess(user, existing);
     getDb().delete(t.tickets).where(eq(t.tickets.id, data.id)).run();
     return { ok: true };
   });
