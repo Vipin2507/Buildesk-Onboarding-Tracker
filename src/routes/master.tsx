@@ -36,6 +36,7 @@ import { DataControlPanel } from "@/components/master-data-control";
 import {
   useCurrentUser,
   useMasterStore,
+  useOnboardingStore,
   type MasterResetSection,
 } from "@/stores";
 import type {
@@ -52,6 +53,7 @@ import type {
 } from "@/types";
 import { MASTER_INVENTORY_CATEGORIES } from "@/types/master";
 import { moduleOwnedSectionKeys } from "@/data/module-checklists";
+import { convertChecklistItemMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 
@@ -1393,7 +1395,7 @@ function ChecklistPanel() {
     <div className="space-y-4">
       <SectionHead
         title="Checklist catalog"
-        description="These steps are the live checklists. Labor and Construction start as a copy of Vendor. Add, rename, or turn off a line here and the project checklist follows it."
+        description="These steps are the live checklists. Labor and Construction start as a copy of Vendor. Convert a line to Yes/No when it does not need Collected, Uploaded, and Live. Fully live items stay Yes and keep their live date."
       />
       {modules.map((module) => (
         <div key={module.id} className="space-y-2">
@@ -1428,7 +1430,33 @@ function ChecklistPanel() {
                   {step.items.map((item) => (
                     <li key={item.id} className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5 text-xs">
                       <span className="flex-1">{item.label}</span>
-                      <Pill tone={item.enabled ? "success" : "muted"}>{item.enabled ? "On" : "Off"}</Pill>
+                      <Pill tone={item.yesNo ? "info" : "muted"}>{item.yesNo ? "Yes/No" : "Phases"}</Pill>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => {
+                          const nextYesNo = !item.yesNo;
+                          const ok = window.confirm(
+                            nextYesNo
+                              ? `Convert "${item.label}" to Yes/No? Fully completed items become Yes and keep their live date. Items that are not fully live become No.`
+                              : `Restore "${item.label}" to Collected → Uploaded → Live?`,
+                          );
+                          if (!ok) return;
+                          void convertChecklistItemMode({
+                            data: { section: item.sectionKey, label: item.label, yesNo: nextYesNo },
+                          })
+                            .then(async (result) => {
+                              updateChecklistItem(item.id, { yesNo: nextYesNo });
+                              persistChecklistCatalog();
+                              useOnboardingStore.getState().replaceAllChecklist(result.items);
+                              toast.success(nextYesNo ? "Converted to Yes/No" : "Restored phase workflow");
+                            })
+                            .catch(() => toast.error("Could not convert checklist items"));
+                        }}
+                      >
+                        {item.yesNo ? "Use phases" : "Yes/No"}
+                      </Button>
                       <MasterToggle
                         enabled={item.enabled}
                         onClick={() => {

@@ -34,6 +34,8 @@ export {
   listChecklist,
   setChecklistState,
   toggleChecklist,
+  setChecklistYesNo,
+  convertChecklistItemMode,
   completeProjectChecklist,
   setChecklistNotApplicable,
   updateChecklistRemarks,

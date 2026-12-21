@@ -56,7 +56,18 @@ export type MasterChecklistCatalogItem = {
   label: string;
   enabled?: boolean;
   order?: number;
+  yesNo?: boolean;
 };
+
+export function isYesNoChecklistItem(
+  catalog: readonly MasterChecklistCatalogItem[],
+  section: string,
+  label: string,
+) {
+  return catalog.some(
+    (item) => item.sectionKey === section && item.label === label && item.yesNo === true,
+  );
+}
 
 /**
  * Steps for one module section. Masters entries win; the built-in list is only

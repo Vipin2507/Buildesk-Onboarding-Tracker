@@ -47,6 +47,7 @@ import {
 } from "@/stores";
 import { ONBOARDING_STEPS, ONBOARDING_SECTIONS } from "@/data/constants";
 import {
+  isYesNoChecklistItem,
   matchesPostSalesChecklist,
   MODULE_CHECKLIST_KEYS,
   postSalesLabelsFromCatalog,
@@ -58,6 +59,7 @@ import {
   calcChecklistProgress,
   canToggleChecklistPhase,
   countApplicableChecklist,
+  isChecklistYes,
   phaseAtToYmd,
 } from "@/lib/checklist";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
@@ -144,6 +146,7 @@ function ProjectDetailPage() {
     );
   }, [checklist]);
   const toggleChecklist = useOnboardingStore((s) => s.toggleChecklist);
+  const setChecklistYesNo = useOnboardingStore((s) => s.setChecklistYesNo);
   const setChecklistPhaseDate = useOnboardingStore((s) => s.setChecklistPhaseDate);
   const setNotApplicable = useOnboardingStore((s) => s.setChecklistNotApplicable);
   const updateRemarks = useOnboardingStore((s) => s.updateChecklistRemarks);
@@ -185,7 +188,7 @@ function ProjectDetailPage() {
     itemId: string;
     label: string;
     phase: ChecklistPhase;
-    mode: "complete" | "edit";
+    mode: "complete" | "edit" | "yes" | "yes-date";
   } | null>(null);
   const [phaseDate, setPhaseDate] = useState("");
   const [editOpen, setEditOpen] = useState(false);
@@ -303,12 +306,26 @@ function ProjectDetailPage() {
     setPhaseDate(phaseAtToYmd(at) || new Date().toISOString().slice(0, 10));
   }
 
+  function openYesNoDialog(item: (typeof checklist)[number]) {
+    if (item.notApplicable) return;
+    setPhaseDialog({
+      itemId: item.id,
+      label: item.label,
+      phase: "live",
+      mode: isChecklistYes(item) ? "yes-date" : "yes",
+    });
+    setPhaseDate(phaseAtToYmd(item.liveAt) || new Date().toISOString().slice(0, 10));
+  }
+
   function confirmPhaseDialog() {
     if (!phaseDialog || !phaseDate) {
       toast.error("Pick a date for this step");
       return;
     }
-    if (phaseDialog.mode === "edit") {
+    if (phaseDialog.mode === "yes" || phaseDialog.mode === "yes-date") {
+      setChecklistYesNo(phaseDialog.itemId, true, phaseDate);
+      toast.success(phaseDialog.mode === "yes-date" ? "Live date updated" : "Marked Yes");
+    } else if (phaseDialog.mode === "edit") {
       setChecklistPhaseDate(phaseDialog.itemId, phaseDialog.phase, phaseDate);
       toast.success(`${phaseDialog.phase} date updated`);
     } else {
@@ -320,8 +337,13 @@ function ProjectDetailPage() {
 
   function clearPhaseDialog() {
     if (!phaseDialog) return;
-    toggleChecklist(phaseDialog.itemId, phaseDialog.phase);
-    toast.success(`Cleared ${phaseDialog.phase}`);
+    if (phaseDialog.mode === "yes" || phaseDialog.mode === "yes-date") {
+      setChecklistYesNo(phaseDialog.itemId, false);
+      toast.success("Marked No");
+    } else {
+      toggleChecklist(phaseDialog.itemId, phaseDialog.phase);
+      toast.success(`Cleared ${phaseDialog.phase}`);
+    }
     setPhaseDialog(null);
   }
 
@@ -681,7 +703,26 @@ function ProjectDetailPage() {
                           ) : (
                             <>
                               <div className="mt-3 flex flex-wrap gap-2">
-                                {(["collected", "uploaded", "live"] as const).map((phase) => {
+                                {isYesNoChecklistItem(masterChecklist, item.section, item.label) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openYesNoDialog(item)}
+                                    className={cn(
+                                      "inline-flex min-h-10 min-w-[5.5rem] flex-col items-center justify-center gap-0.5 rounded-lg border px-3 py-1.5 text-xs font-medium",
+                                      isChecklistYes(item)
+                                        ? "border-success bg-success text-white"
+                                        : "border-input bg-background hover:border-primary",
+                                    )}
+                                  >
+                                    <span className="inline-flex items-center gap-1">
+                                      {isChecklistYes(item) ? <Check className="h-3.5 w-3.5" /> : null}
+                                      {isChecklistYes(item) ? "Yes" : "No"}
+                                    </span>
+                                    {isChecklistYes(item) && item.liveAt ? (
+                                      <span className="text-[9px] font-normal opacity-90">{formatDate(item.liveAt)}</span>
+                                    ) : null}
+                                  </button>
+                                ) : (["collected", "uploaded", "live"] as const).map((phase) => {
                                   const allowed = canToggleChecklistPhase(item, phase);
                                   const at =
                                     phase === "collected"
@@ -813,7 +854,26 @@ function ProjectDetailPage() {
                                   </span>
                                 )}
                               </td>
-                              {(["collected", "uploaded", "live"] as const).map((phase) => {
+                              {isYesNoChecklistItem(masterChecklist, item.section, item.label) ? (
+                                <td colSpan={3} className="px-2 py-2 text-center">
+                                  <button
+                                    type="button"
+                                    disabled={na}
+                                    onClick={() => openYesNoDialog(item)}
+                                    className={cn(
+                                      "inline-flex min-h-9 min-w-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-md border px-1.5 py-1",
+                                      na && "cursor-not-allowed opacity-40",
+                                      !na && isChecklistYes(item) && "border-success bg-success text-white",
+                                    )}
+                                  >
+                                    {!na && isChecklistYes(item) ? <Check className="h-3.5 w-3.5" /> : null}
+                                    <span>{!na && isChecklistYes(item) ? "Yes" : "No"}</span>
+                                    {!na && isChecklistYes(item) && item.liveAt ? (
+                                      <span className="text-[9px] leading-tight">{formatDate(item.liveAt)}</span>
+                                    ) : null}
+                                  </button>
+                                </td>
+                              ) : (["collected", "uploaded", "live"] as const).map((phase) => {
                                 const allowed = !na && canToggleChecklistPhase(item, phase);
                                 const at =
                                   phase === "collected"
@@ -998,9 +1058,13 @@ function ProjectDetailPage() {
         }}
         title={
           phaseDialog
-            ? phaseDialog.mode === "edit"
-              ? `Edit ${phaseDialog.phase} date`
-              : `Mark ${phaseDialog.phase}`
+            ? phaseDialog.mode === "yes-date"
+              ? "Edit live date"
+              : phaseDialog.mode === "yes"
+                ? "Mark Yes"
+                : phaseDialog.mode === "edit"
+                  ? `Edit ${phaseDialog.phase} date`
+                  : `Mark ${phaseDialog.phase}`
             : "Checklist step"
         }
         submitLabel={phaseDialog?.mode === "edit" ? "Save date" : "Confirm"}
@@ -1026,11 +1090,11 @@ function ProjectDetailPage() {
                 />
               </div>
             </label>
-            {phaseDialog.mode === "edit" && (
+            {phaseDialog.mode === "edit" || phaseDialog.mode === "yes-date" ? (
               <Button type="button" variant="outline" className="w-full" onClick={clearPhaseDialog}>
-                Clear this step
+                {phaseDialog.mode === "yes-date" ? "Mark No" : "Clear this step"}
               </Button>
-            )}
+            ) : null}
           </div>
         )}
       </EntityFormModal>

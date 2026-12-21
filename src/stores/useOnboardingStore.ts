@@ -17,6 +17,7 @@ import { useProjectStore } from "./useProjectStore";
 import { ATTACHMENT_CATEGORY_LABEL } from "@/types";
 import {
   toggleChecklist as apiToggleChecklist,
+  setChecklistYesNo as apiSetChecklistYesNo,
   completeProjectChecklist as apiCompleteProjectChecklist,
   setChecklistNotApplicable as apiSetNotApplicable,
   updateChecklistRemarks as apiUpdateRemarks,
@@ -30,7 +31,7 @@ import {
   upsertCustomerAppConfig as apiUpsertCustomerApp,
 } from "@/lib/api";
 import { serverSync, serverSyncWithRollback } from "@/lib/sync";
-import { calcChecklistProgress, isChecklistItemComplete, applyChecklistPhaseToggle, applyChecklistPhaseDate } from "@/lib/checklist";
+import { calcChecklistProgress, isChecklistItemComplete, applyChecklistPhaseToggle, applyChecklistPhaseDate, applyChecklistYesNo } from "@/lib/checklist";
 
 type OnboardingState = {
   checklistItems: OnboardingChecklistItem[];
@@ -46,6 +47,8 @@ type OnboardingState = {
   removeProjectData: (projectId: string) => void;
 
   toggleChecklist: (id: string, phase: ChecklistPhase, who?: string, at?: string) => void;
+  setChecklistYesNo: (id: string, yes: boolean, at?: string, who?: string) => void;
+  replaceAllChecklist: (items: OnboardingChecklistItem[]) => void;
   setChecklistPhaseDate: (id: string, phase: ChecklistPhase, at: string, who?: string) => void;
   setChecklistNotApplicable: (id: string, notApplicable: boolean, who?: string) => void;
   updateChecklistRemarks: (id: string, remarks: string) => void;
@@ -168,6 +171,31 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
       );
     });
   },
+
+  setChecklistYesNo: (id, yes, at, who = "You") => {
+    const item = get().checklistItems.find((i) => i.id === id);
+    if (!item || item.notApplicable) return;
+    const next = applyChecklistYesNo(item, yes, at);
+    if (!next) return;
+    const updated = touch(next);
+    set((s) => ({
+      checklistItems: s.checklistItems.map((i) => (i.id === id ? updated : i)),
+    }));
+    logActivity({
+      who,
+      what: `${yes ? "Marked Yes" : "Marked No"} on "${item.label}"`,
+      kind: "info",
+      projectId: item.projectId,
+    });
+    serverSync("setChecklistYesNo", () => apiSetChecklistYesNo({ data: { id, yes, at } }));
+    queueMicrotask(() => {
+      void import("@/lib/progress-onboarding-bridge").then((m) =>
+        m.syncProgressFromChecklist(item.projectId),
+      );
+    });
+  },
+
+  replaceAllChecklist: (items) => set({ checklistItems: items }),
 
   setChecklistPhaseDate: (id, phase, at, who = "You") => {
     const item = get().checklistItems.find((i) => i.id === id);

@@ -17,6 +17,11 @@ export function isChecklistItemComplete(item: ChecklistPhaseState) {
   return item.collected && item.uploaded && item.live;
 }
 
+/** Yes/No items are Yes only when the previous Collected → Uploaded → Live workflow is fully done. */
+export function isChecklistYes(item: ChecklistPhaseState) {
+  return !item.notApplicable && item.collected && item.uploaded && item.live;
+}
+
 /** Fully done among applicable work only — N/A does not count as done. */
 export function isChecklistItemFullyDone(item: ChecklistPhaseState) {
   if (item.notApplicable) return false;
@@ -108,6 +113,66 @@ export function applyChecklistPhaseForceComplete<T extends ChecklistPhaseState>(
     next[PHASE_AT[p]] = stamp;
   }
   return next;
+}
+
+/** Set a Yes/No checklist item. Yes stores the live date and marks the old workflow complete. */
+export function applyChecklistYesNo<T extends ChecklistPhaseState>(
+  item: T,
+  yes: boolean,
+  at?: string,
+): T | null {
+  if (item.notApplicable) return null;
+  if (yes) {
+    const stamp = normalizePhaseAt(at, item.liveAt ?? nowIso());
+    return {
+      ...item,
+      collected: true,
+      uploaded: true,
+      live: true,
+      collectedAt: item.collectedAt ?? stamp,
+      uploadedAt: item.uploadedAt ?? stamp,
+      liveAt: stamp,
+    };
+  }
+  if (!item.collected && !item.uploaded && !item.live) return null;
+  return {
+    ...item,
+    collected: false,
+    uploaded: false,
+    live: false,
+    collectedAt: undefined,
+    uploadedAt: undefined,
+    liveAt: undefined,
+  };
+}
+
+/** After converting a line to Yes/No, keep fully live work as Yes and store its live date. */
+export function convertChecklistItemToYesNo<T extends ChecklistPhaseState & { updatedAt?: string }>(
+  item: T,
+  now = nowIso(),
+): T {
+  if (item.notApplicable) return item;
+  if (item.collected && item.uploaded && item.live) {
+    const liveAt = item.liveAt ?? item.uploadedAt ?? item.collectedAt ?? item.updatedAt ?? now;
+    return {
+      ...item,
+      collected: true,
+      uploaded: true,
+      live: true,
+      collectedAt: item.collectedAt ?? liveAt,
+      uploadedAt: item.uploadedAt ?? liveAt,
+      liveAt,
+    };
+  }
+  return {
+    ...item,
+    collected: false,
+    uploaded: false,
+    live: false,
+    collectedAt: undefined,
+    uploadedAt: undefined,
+    liveAt: undefined,
+  };
 }
 
 /** Mark Collected, Uploaded, and Live complete in one action with the same date. */

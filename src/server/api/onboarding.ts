@@ -16,6 +16,8 @@ import {
   applyChecklistPhaseToggle,
   stampChecklistPhaseDates,
   applyChecklistPhaseDate,
+  applyChecklistYesNo,
+  convertChecklistItemToYesNo,
 } from "@/lib/checklist";
 
 function ensureDefaultChecklist(projectId: string) {
@@ -267,6 +269,111 @@ export const toggleChecklist = createServerFn({ method: "POST" })
       liveAt: next.liveAt ?? null,
       updatedAt: now,
     });
+  });
+
+export const setChecklistYesNo = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        id: z.string(),
+        yes: z.boolean(),
+        at: z.string().optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requireUser();
+    const db = getDb();
+    const row = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(eq(t.onboardingChecklistItems.id, data.id))
+      .get();
+    if (!row) throw new ApiError(404, "Checklist item not found");
+    if (row.notApplicable) throw new ApiError(400, "Item is marked not applicable");
+    const next = applyChecklistYesNo(mapChecklist(row), data.yes, data.at);
+    if (!next) throw new ApiError(400, "Checklist item is already in that state");
+    const now = nowIso();
+    db.update(t.onboardingChecklistItems)
+      .set({
+        collected: next.collected,
+        uploaded: next.uploaded,
+        live: next.live,
+        collectedAt: next.collectedAt ?? null,
+        uploadedAt: next.uploadedAt ?? null,
+        liveAt: next.liveAt ?? null,
+        updatedAt: now,
+      })
+      .where(eq(t.onboardingChecklistItems.id, data.id))
+      .run();
+    logActivity({
+      who: user.name,
+      what: `${data.yes ? "Marked Yes" : "Marked No"} on "${row.label}"`,
+      kind: "info",
+      projectId: row.projectId,
+    });
+    return mapChecklist({
+      ...row,
+      collected: next.collected,
+      uploaded: next.uploaded,
+      live: next.live,
+      collectedAt: next.collectedAt ?? null,
+      uploadedAt: next.uploadedAt ?? null,
+      liveAt: next.liveAt ?? null,
+      updatedAt: now,
+    });
+  });
+
+export const convertChecklistItemMode = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        section: z.string().min(1),
+        label: z.string().min(1),
+        yesNo: z.boolean(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requireUser(["Admin"]);
+    const db = getDb();
+    const now = nowIso();
+    const rows = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.section, data.section),
+          eq(t.onboardingChecklistItems.label, data.label),
+        ),
+      )
+      .all();
+    let converted = 0;
+    for (const row of rows) {
+      if (!data.yesNo) continue;
+      const next = convertChecklistItemToYesNo(mapChecklist(row), now);
+      db.update(t.onboardingChecklistItems)
+        .set({
+          collected: next.collected,
+          uploaded: next.uploaded,
+          live: next.live,
+          collectedAt: next.collectedAt ?? null,
+          uploadedAt: next.uploadedAt ?? null,
+          liveAt: next.liveAt ?? null,
+          updatedAt: now,
+        })
+        .where(eq(t.onboardingChecklistItems.id, row.id))
+        .run();
+      converted += 1;
+    }
+    logActivity({
+      who: user.name,
+      what: data.yesNo
+        ? `Converted checklist line "${data.label}" to Yes/No`
+        : `Restored checklist line "${data.label}" to Collected → Uploaded → Live`,
+      kind: "info",
+    });
+    return { ok: true as const, converted, items: db.select().from(t.onboardingChecklistItems).all().map(mapChecklist) };
   });
 
 export const completeProjectChecklist = createServerFn({ method: "POST" })
