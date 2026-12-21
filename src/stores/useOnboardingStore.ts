@@ -49,6 +49,7 @@ type OnboardingState = {
   toggleChecklist: (id: string, phase: ChecklistPhase, who?: string, at?: string) => void;
   setChecklistYesNo: (id: string, yes: boolean, at?: string, who?: string) => void;
   replaceAllChecklist: (items: OnboardingChecklistItem[]) => void;
+  mergeChecklistItems: (items: OnboardingChecklistItem[]) => void;
   setChecklistPhaseDate: (id: string, phase: ChecklistPhase, at: string, who?: string) => void;
   setChecklistNotApplicable: (id: string, notApplicable: boolean, who?: string) => void;
   updateChecklistRemarks: (id: string, remarks: string) => void;
@@ -196,6 +197,14 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
   },
 
   replaceAllChecklist: (items) => set({ checklistItems: items }),
+
+  mergeChecklistItems: (items) => {
+    if (items.length === 0) return;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    set((s) => ({
+      checklistItems: s.checklistItems.map((item) => byId.get(item.id) ?? item),
+    }));
+  },
 
   setChecklistPhaseDate: (id, phase, at, who = "You") => {
     const item = get().checklistItems.find((i) => i.id === id);

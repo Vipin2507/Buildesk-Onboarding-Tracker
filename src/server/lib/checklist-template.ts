@@ -31,6 +31,7 @@ function readMasterChecklist(): MasterChecklistCatalogItem[] | null {
           label: row.label,
           enabled: row.enabled !== false,
           order: typeof row.order === "number" ? row.order : 0,
+          yesNo: row.yesNo === true,
         },
       ];
     });
@@ -128,6 +129,34 @@ export function ensureOptedModuleChecklistsForProject(projectId: string) {
     const moduleKey = row.moduleKey as ModuleChecklistKey;
     const definition = MODULE_CHECKLISTS[moduleKey];
     insertMissingChecklistLabels(projectId, definition.section, moduleLabelsFor(moduleKey));
+  }
+}
+
+/** Keep the SQLite master catalog in sync when a line is converted to Yes/No. */
+export function persistMasterChecklistYesNo(section: string, label: string, yesNo: boolean) {
+  const db = getDb();
+  const row = db.select().from(t.appConfig).where(eq(t.appConfig.key, "master")).get();
+  if (!row?.valueJson) return false;
+  try {
+    const parsed = JSON.parse(row.valueJson) as { checklistItems?: unknown };
+    if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.checklistItems)) return false;
+    let changed = false;
+    const now = nowIso();
+    parsed.checklistItems = parsed.checklistItems.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const entry = item as Record<string, unknown>;
+      if (entry.sectionKey !== section || entry.label !== label) return item;
+      changed = true;
+      return { ...entry, yesNo, updatedAt: now };
+    });
+    if (!changed) return false;
+    db.update(t.appConfig)
+      .set({ valueJson: JSON.stringify(parsed), updatedAt: now })
+      .where(eq(t.appConfig.key, "master"))
+      .run();
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -654,7 +654,10 @@ export const getAppConfig = createServerFn({ method: "GET" })
     // signed-in roles. Writes stay Admin-only via setAppConfig.
     // Without this, executives keep a stale WAHA session from localStorage forever.
     if (
+      data.key === "master" ||
+      data.key === "settings" ||
       data.key === "crm-master" ||
+      data.key === "crm-settings" ||
       data.key === "automation" ||
       data.key === "crm-automation"
     ) {

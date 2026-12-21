@@ -6,6 +6,7 @@ import {
   checklistTemplateForProject,
   ensureOptedModuleChecklistsForProject,
   isPostSalesTemplateSection,
+  persistMasterChecklistYesNo,
 } from "@/server/lib/checklist-template";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -366,6 +367,7 @@ export const convertChecklistItemMode = createServerFn({ method: "POST" })
         .run();
       converted += 1;
     }
+    persistMasterChecklistYesNo(data.section, data.label, data.yesNo);
     logActivity({
       who: user.name,
       what: data.yesNo
@@ -373,7 +375,18 @@ export const convertChecklistItemMode = createServerFn({ method: "POST" })
         : `Restored checklist line "${data.label}" to Collected → Uploaded → Live`,
       kind: "info",
     });
-    return { ok: true as const, converted, items: db.select().from(t.onboardingChecklistItems).all().map(mapChecklist) };
+    const items = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.section, data.section),
+          eq(t.onboardingChecklistItems.label, data.label),
+        ),
+      )
+      .all()
+      .map(mapChecklist);
+    return { ok: true as const, converted, items };
   });
 
 export const completeProjectChecklist = createServerFn({ method: "POST" })

@@ -28,6 +28,8 @@ let erpAutomationConfigPersistReady = false;
 let crmAutomationConfigPersistReady = false;
 let lastKnownErpConfigHash = "";
 let lastKnownCrmConfigHash = "";
+/** Block master writes until bootstrap has applied the SQLite catalog. */
+let erpMasterConfigPersistReady = false;
 
 function computeAutomationConfigHash(snapshot: {
   settings?: { automationsEnabled?: boolean; n8nWebhookBase?: string };
@@ -113,6 +115,21 @@ export function resetAutomationConfigPersistReady() {
   lastKnownCrmConfigHash = "";
   cancelServerSyncDebounced("automation-config");
   cancelServerSyncDebounced("crm-automation-config");
+}
+
+export function isMasterConfigPersistReady() {
+  return erpMasterConfigPersistReady;
+}
+
+/** Drop queued master writes, then allow subsequent catalog edits to persist. */
+export function markMasterConfigPersistReady() {
+  cancelServerSyncDebounced("master-config");
+  erpMasterConfigPersistReady = true;
+}
+
+export function resetMasterConfigPersistReady() {
+  erpMasterConfigPersistReady = false;
+  cancelServerSyncDebounced("master-config");
 }
 
 function masterSnapshot() {
@@ -213,9 +230,21 @@ export function flushCrmMasterConfigPersistence() {
 
 /** Force pending ERP master config to SQLite now. */
 export function flushMasterConfigPersistence() {
-  if (!canPersistAppConfig()) return;
+  if (!canPersistAppConfig() || !erpMasterConfigPersistReady) return;
   flushServerSyncDebounced("master-config");
   void setAppConfig({ data: { key: "master", value: masterSnapshot() } });
+}
+
+/** Write the current ERP master catalog to SQLite and wait until the write finishes. */
+export async function persistMasterConfigNow() {
+  if (!canPersistAppConfig()) {
+    throw new Error("Only an admin can save master configuration");
+  }
+  if (!erpMasterConfigPersistReady) {
+    throw new Error("Master configuration is still loading. Wait a moment and save again.");
+  }
+  cancelServerSyncDebounced("master-config");
+  await setAppConfig({ data: { key: "master", value: masterSnapshot() } });
 }
 
 /** Write the current ERP automation config to SQLite and wait until the write finishes. */
@@ -289,7 +318,7 @@ export function wireConfigPersistence() {
   wired = true;
 
   useMasterStore.subscribe(() => {
-    if (!canPersistAppConfig()) return;
+    if (!canPersistAppConfig() || !erpMasterConfigPersistReady) return;
     serverSyncDebounced("master-config", 1000, () =>
       setAppConfig({ data: { key: "master", value: masterSnapshot() } }),
     );

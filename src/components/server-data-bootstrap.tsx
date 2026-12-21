@@ -49,8 +49,12 @@ import {
 } from "@/lib/api";
 import {
   flushAutomationConfigPersistence,
+  isMasterConfigPersistReady,
   markAutomationConfigPersistReady,
+  markMasterConfigPersistReady,
+  persistMasterConfigNow,
   resetAutomationConfigPersistReady,
+  resetMasterConfigPersistReady,
   wireConfigPersistence,
 } from "@/lib/config-persistence";
 import { isAdminRoleKey } from "@/lib/permissions";
@@ -116,6 +120,32 @@ function readLegacyCrmOnboarding(): CrmOnboardingRecord[] {
   }
 }
 
+async function hydrateErpMasterFromServer(master: unknown, role: string) {
+  if (master && typeof master === "object" && Object.keys(master).length) {
+    const record = master as { checklistItems?: MasterChecklistItemDef[] };
+    const incoming = Array.isArray(record.checklistItems) ? record.checklistItems : null;
+    const merged = incoming ? mergeMissingChecklistSections(incoming) : null;
+    const next = merged ? { ...record, checklistItems: merged } : record;
+    useMasterStore.setState((s) => ({ ...s, ...next }));
+    markMasterConfigPersistReady();
+    if (merged && incoming && merged.length !== incoming.length && isAdminRoleKey(role)) {
+      await persistMasterConfigNow().catch((err) => {
+        console.warn("[bootstrap] persist merged master checklist failed", err);
+      });
+    }
+    return;
+  }
+  if (master && typeof master === "object" && isAdminRoleKey(role)) {
+    markMasterConfigPersistReady();
+    await persistMasterConfigNow().catch((err) => {
+      console.warn("[bootstrap] seed master config failed", err);
+    });
+    return;
+  }
+  console.warn("[bootstrap] ERP master catalog unavailable; keeping local catalog until reload");
+  markMasterConfigPersistReady();
+}
+
 /**
  * After session hydrate, pull authoritative data from SQLite into Zustand caches
  * so existing screens work against the server-backed dataset.
@@ -132,14 +162,16 @@ export function ServerDataBootstrap({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user) {
       resetAutomationConfigPersistReady();
+      resetMasterConfigPersistReady();
       setReady(true);
       return;
     }
     let cancelled = false;
     setReady(false);
     setError(null);
-    // Block automation config writes until SQLite hydrate/seed finishes.
+    // Block automation/master config writes until SQLite hydrate/seed finishes.
     resetAutomationConfigPersistReady();
+    resetMasterConfigPersistReady();
 
     (async () => {
       let shown = false;
@@ -260,7 +292,10 @@ export function ServerDataBootstrap({ children }: { children: ReactNode }) {
               listDocuments().catch(() => []),
               getIntegrationsBundle().catch(() => ({ integrations: [], triggers: [] })),
               listPostSalesProjects({ data: {} }).catch(() => []),
-              getAppConfig({ data: { key: "master" } }).catch(() => ({})),
+              getAppConfig({ data: { key: "master" } }).catch((err) => {
+                console.warn("[bootstrap] getAppConfig(master) failed", err);
+                return null;
+              }),
               getAppConfig({ data: { key: "settings" } }).catch(() => ({})),
               getAppConfig({ data: { key: "automation" } }).catch((err) => {
                 console.warn("[bootstrap] getAppConfig(automation) failed", err);
@@ -373,7 +408,10 @@ export function ServerDataBootstrap({ children }: { children: ReactNode }) {
             listTickets(),
             listActivity({ data: { limit: 100 } }),
             listNotifications({ data: { limit: 80 } }).catch(() => []),
-            getAppConfig({ data: { key: "master" } }).catch(() => ({})),
+            getAppConfig({ data: { key: "master" } }).catch((err) => {
+              console.warn("[bootstrap] getAppConfig(master) failed", err);
+              return null;
+            }),
             getAppConfig({ data: { key: "settings" } }).catch(() => ({})),
           ]);
           if (cancelled) return null;
@@ -387,6 +425,8 @@ export function ServerDataBootstrap({ children }: { children: ReactNode }) {
           });
           useActivityStore.setState({ activities: activity });
           useNotificationStore.setState({ notifications });
+          await hydrateErpMasterFromServer(master, user.role);
+          if (cancelled) return null;
           showApp();
           const [
             ticketActivities,
@@ -730,15 +770,8 @@ export function ServerDataBootstrap({ children }: { children: ReactNode }) {
           triggers: integrations.triggers as never,
         });
 
-        if (master && typeof master === "object" && Object.keys(master).length) {
-          const record = master as { checklistItems?: MasterChecklistItemDef[] };
-          const next = Array.isArray(record.checklistItems)
-            ? { ...record, checklistItems: mergeMissingChecklistSections(record.checklistItems) }
-            : record;
-          useMasterStore.setState((s) => ({ ...s, ...next }));
-        } else if (isAdminRoleKey(user.role)) {
-          const { flushMasterConfigPersistence } = await import("@/lib/config-persistence");
-          flushMasterConfigPersistence();
+        if (!isMasterConfigPersistReady()) {
+          await hydrateErpMasterFromServer(master, user.role);
         }
         if (settings && typeof settings === "object" && Object.keys(settings).length > 1) {
           const { hydrateSettingsFromServer } = await import("@/stores/useSettingsStore");

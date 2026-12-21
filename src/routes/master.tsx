@@ -1269,8 +1269,9 @@ function sectionKeyForNewStep(moduleId: string, stepLabel: string) {
   return moduleOwnedSectionKeys().has(key) ? `ps-${key}` : key;
 }
 
-function persistChecklistCatalog() {
-  void import("@/lib/config-persistence").then((m) => m.flushMasterConfigPersistence());
+async function persistChecklistCatalog() {
+  const { persistMasterConfigNow } = await import("@/lib/config-persistence");
+  await persistMasterConfigNow();
 }
 
 function ChecklistPanel() {
@@ -1362,18 +1363,24 @@ function ChecklistPanel() {
           updateChecklistItem(item.id, { sectionLabel: next });
         }
       }
-      persistChecklistCatalog();
+      void persistChecklistCatalog()
+        .then(() => toast.success("Step renamed"))
+        .catch((err) =>
+          toast.error(err instanceof Error ? err.message : "Could not save checklist catalog"),
+        );
       setModalOpen(false);
-      toast.success("Step renamed");
       return;
     }
     if (!form.label.trim()) return toast.error("Checklist line required");
     if (form.mode === "step" && !form.sectionLabel.trim()) return toast.error("Step name required");
     if (form.mode === "edit") {
       updateChecklistItem(form.id, { label: form.label.trim(), sectionLabel: form.sectionLabel });
-      persistChecklistCatalog();
+      void persistChecklistCatalog()
+        .then(() => toast.success("Checklist line updated"))
+        .catch((err) =>
+          toast.error(err instanceof Error ? err.message : "Could not save checklist catalog"),
+        );
       setModalOpen(false);
-      toast.success("Checklist line updated");
       return;
     }
     const sectionLabel = (form.mode === "step" ? form.sectionLabel : form.sectionLabel).trim();
@@ -1386,9 +1393,12 @@ function ChecklistPanel() {
       enabled: true,
       order: items.length + 1,
     });
-    persistChecklistCatalog();
+    void persistChecklistCatalog()
+      .then(() => toast.success(form.mode === "step" ? "Step added" : "Checklist line added"))
+      .catch((err) =>
+        toast.error(err instanceof Error ? err.message : "Could not save checklist catalog"),
+      );
     setModalOpen(false);
-    toast.success(form.mode === "step" ? "Step added" : "Checklist line added");
   }
 
   return (
@@ -1448,11 +1458,15 @@ function ChecklistPanel() {
                           })
                             .then(async (result) => {
                               updateChecklistItem(item.id, { yesNo: nextYesNo });
-                              persistChecklistCatalog();
-                              useOnboardingStore.getState().replaceAllChecklist(result.items);
+                              await persistChecklistCatalog();
+                              useOnboardingStore.getState().mergeChecklistItems(result.items);
                               toast.success(nextYesNo ? "Converted to Yes/No" : "Restored phase workflow");
                             })
-                            .catch(() => toast.error("Could not convert checklist items"));
+                            .catch((err) =>
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not convert checklist items",
+                              ),
+                            );
                         }}
                       >
                         {item.yesNo ? "Use phases" : "Yes/No"}
@@ -1461,7 +1475,11 @@ function ChecklistPanel() {
                         enabled={item.enabled}
                         onClick={() => {
                           updateChecklistItem(item.id, { enabled: !item.enabled });
-                          persistChecklistCatalog();
+                          void persistChecklistCatalog().catch((err) =>
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not save checklist catalog",
+                            ),
+                          );
                         }}
                       />
                       <MasterIconButton label="Edit line" onClick={() => openEdit(item)}>
@@ -1472,8 +1490,13 @@ function ChecklistPanel() {
                         destructive
                         onClick={() => {
                           deleteChecklistItem(item.id);
-                          persistChecklistCatalog();
-                          toast.success("Removed");
+                          void persistChecklistCatalog()
+                            .then(() => toast.success("Removed"))
+                            .catch((err) =>
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not save checklist catalog",
+                              ),
+                            );
                         }}
                       >
                         <Trash2 />
