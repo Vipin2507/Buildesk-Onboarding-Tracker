@@ -21,7 +21,7 @@ import { getBotResponse, matchQuickReplyLabel } from "@/services/chatbot";
 import type { ChatMessage, ChatSession, ChatSessionStatus } from "@/types/chat";
 import { nowIso } from "@/types";
 import { serverSync } from "@/lib/sync";
-import { useTicketStore } from "./useTicketStore";
+import { useTicketStore, waitForCreatedTicket } from "./useTicketStore";
 import { useCompanyStore } from "./useCompanyStore";
 import { useCrmAccountStore } from "./useCrmAccountStore";
 import { useProjectStore } from "./useProjectStore";
@@ -53,7 +53,7 @@ type ChatState = {
   sendAgentMessage: (sessionId: string, agentId: string, agentName: string, text: string) => void;
   escalateToAgent: (sessionId: string) => void;
   claimSession: (sessionId: string, agentId: string, agentName: string) => void;
-  convertToTicket: (sessionId: string) => string | null;
+  convertToTicket: (sessionId: string) => Promise<string | null>;
   closeSession: (sessionId: string) => void;
   confirmStillOnline: (sessionId: string) => void;
   processIdleSessions: (nowMs?: number) => void;
@@ -410,7 +410,7 @@ export const useChatStore = createStore<ChatState>((set, get) => ({
     pushToServer(get, sessionId);
   },
 
-  convertToTicket: (sessionId) => {
+  convertToTicket: async (sessionId) => {
     const session = get().getSession(sessionId);
     if (!session || !session.companyId) {
       toast.error("Cannot convert — company not linked to this chat");
@@ -431,7 +431,7 @@ export const useChatStore = createStore<ChatState>((set, get) => ({
       : useCompanyStore.getState().companies.find((c) => c.id === session.companyId)
           ?.onboardingManagerId ?? "";
 
-    const ticket = useTicketStore.getState().addTicket({
+    const draft = useTicketStore.getState().addTicket({
       type: "Other",
       title: isCrmAccount
         ? `[CRM] Chat: ${session.visitorName}`
@@ -445,6 +445,11 @@ export const useChatStore = createStore<ChatState>((set, get) => ({
       projectId,
       description: `Converted from live chat session ${session.id}\n\n${transcript}`,
     });
+    const ticket = await waitForCreatedTicket(draft.id);
+    if (!ticket) {
+      toast.error("Could not create ticket from chat");
+      return null;
+    }
 
     const next = touch({ ...session, linkedTicketId: ticket.id });
     set((s) => ({

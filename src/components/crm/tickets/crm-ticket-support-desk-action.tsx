@@ -80,14 +80,14 @@ export function CrmTicketSupportDeskAction({
     }
   }
 
-  function confirmAdd() {
+  async function confirmAdd() {
     if (!assigneeId) {
       toast.error("Choose a tech executive");
       return;
     }
     setBusy(true);
     try {
-      const result = linkToSupportDesk(ticket.id, actorName, assigneeId);
+      const result = await linkToSupportDesk(ticket.id, actorName, assigneeId);
       if (!result) {
         toast.error("Could not add to Support Desk");
         return;

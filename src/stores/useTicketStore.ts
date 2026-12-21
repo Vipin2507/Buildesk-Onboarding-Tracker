@@ -15,7 +15,7 @@ import {
   deleteTicket as apiDelete,
   listTicketActivities as apiListActivities,
 } from "@/lib/api";
-import { serverSync } from "@/lib/sync";
+import { serverSync, serverSyncTracked, waitForSync } from "@/lib/sync";
 import {
   dispatchAutomationTrigger,
   isClosedTicketStatus,
@@ -34,6 +34,33 @@ function syncLinkedDesignTicketStatus(ticket: Ticket, status: TicketStatus) {
 
 function ticketNotifyHref(ticket: Pick<Ticket, "id" | "projectId" | "companyId">) {
   return isCrmTicket(ticket as Ticket) ? `/crm/support/${ticket.id}` : `/support/${ticket.id}`;
+}
+
+const createdTicketIds = new Map<string, string>();
+
+function nextLocalTicketId(tickets: Ticket[]) {
+  let max = 1000;
+  for (const ticket of tickets) {
+    const match = /^TKT-(\d+)$/.exec(ticket.id);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `TKT-${max + 1}`;
+}
+
+function remapTicketId(fromId: string, toId: string) {
+  if (fromId === toId) return;
+  const { useDesignTicketStore } = require("./useDesignTicketStore") as typeof import("./useDesignTicketStore");
+  useDesignTicketStore.setState((state) => ({
+    tickets: state.tickets.map((ticket) =>
+      ticket.supportTicketId === fromId ? { ...ticket, supportTicketId: toId } : ticket,
+    ),
+  }));
+  const { useChatStore } = require("./useChatStore") as typeof import("./useChatStore");
+  useChatStore.setState((state) => ({
+    sessions: state.sessions.map((session) =>
+      session.linkedTicketId === fromId ? { ...session, linkedTicketId: toId } : session,
+    ),
+  }));
 }
 
 function ticketRecipientIds(ticket: Pick<Ticket, "assignedUserId" | "backendAssigneeId" | "developerId">) {
@@ -112,7 +139,7 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
       resolutionAt: data.resolutionAt,
       etaRevisedAt: data.etaRevisedAt,
       resolutionNotes: data.resolutionNotes ?? "",
-      id: `TKT-${1000 + get().tickets.length + 1}`,
+      id: nextLocalTicketId(get().tickets),
       createdAt: now,
       updatedAt: now,
     };
@@ -128,7 +155,7 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
       recipientUserIds: ticketRecipientIds(ticket),
       gate: isCrmTicket(ticket) ? "none" : "ticket",
     });
-    serverSync("createTicket", () =>
+    void serverSyncTracked(`ticket-create:${ticket.id}`, "createTicket", () =>
       apiCreate({
         data: {
           id: ticket.id,
@@ -154,16 +181,24 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
           resolutionNotes: ticket.resolutionNotes,
         },
       }).then(async (saved) => {
-        if (saved) {
-          set((s) => ({ tickets: s.tickets.map((t) => (t.id === ticket.id ? saved as Ticket : t)) }));
-        }
-        const activities = await apiListActivities({ data: { ticketId: ticket.id } });
+        const persisted = (saved as Ticket | undefined) ?? ticket;
+        createdTicketIds.set(ticket.id, persisted.id);
+        if (persisted.id !== ticket.id) remapTicketId(ticket.id, persisted.id);
         set((s) => ({
-          activities: [...activities, ...s.activities.filter((a) => a.ticketId !== ticket.id)],
+          tickets: s.tickets.map((row) => (row.id === ticket.id ? persisted : row)),
         }));
-        return saved;
+        const activities = await apiListActivities({ data: { ticketId: persisted.id } });
+        set((s) => ({
+          activities: [
+            ...activities,
+            ...s.activities.filter((activity) => activity.ticketId !== ticket.id && activity.ticketId !== persisted.id),
+          ],
+        }));
+        return persisted;
       }),
-    );
+    ).catch(() => {
+      set((s) => ({ tickets: s.tickets.filter((row) => row.id !== ticket.id) }));
+    });
     dispatchTicketAutomation("ticket-created", ticket);
     return ticket;
   },
@@ -302,3 +337,9 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
     }
   },
 }));
+
+export async function waitForCreatedTicket(ticketId: string) {
+  await waitForSync(`ticket-create:${ticketId}`);
+  const persistedId = createdTicketIds.get(ticketId) ?? ticketId;
+  return useTicketStore.getState().getById(persistedId) ?? null;
+}

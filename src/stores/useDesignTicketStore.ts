@@ -29,7 +29,7 @@ import {
 import { serverSync } from "@/lib/sync";
 import { createStore, touch } from "./persist";
 import { useCrmAccountStore } from "./useCrmAccountStore";
-import { useTicketStore } from "./useTicketStore";
+import { useTicketStore, waitForCreatedTicket } from "./useTicketStore";
 
 function syncLinkedSupportTicketStatus(ticket: DesignTicket, status: DesignTicketStatus) {
   if (!ticket.supportTicketId || isTicketLinkSyncing()) return;
@@ -113,7 +113,7 @@ type DesignTicketState = {
     ticketId: string,
     actorName: string,
     assignedUserId: string,
-  ) => { supportTicketId: string; alreadyLinked: boolean } | null;
+  ) => Promise<{ supportTicketId: string; alreadyLinked: boolean } | null>;
   deleteTicket: (ticketId: string) => void;
   getById: (id: string) => DesignTicket | undefined;
   clearHighlight: (ticketId: string) => void;
@@ -333,7 +333,7 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
       if (updated) syncLinkedSupportTicketStatus(updated, status);
     },
 
-    linkToSupportDesk: (ticketId, actorName, assignedUserId) => {
+    linkToSupportDesk: async (ticketId, actorName, assignedUserId) => {
       const design = get().getById(ticketId);
       if (!design) return null;
       if (!assignedUserId) return null;
@@ -355,7 +355,7 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
         .filter((line) => line !== null)
         .join("\n");
 
-      const supportTicket = useTicketStore.getState().addTicket({
+      const draftTicket = useTicketStore.getState().addTicket({
         type: designCategoryToSupportType(design.category),
         title,
         priority: designPriorityToSupportPriority(design.priority),
@@ -371,6 +371,9 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
         resolutionStatus:
           design.status === "resolved" || design.status === "closed" ? "Resolved" : "Not Resolved",
       });
+
+      const supportTicket = await waitForCreatedTicket(draftTicket.id);
+      if (!supportTicket) return null;
 
       const log = systemMessage(
         ticketId,

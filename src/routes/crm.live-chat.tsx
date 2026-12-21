@@ -191,10 +191,7 @@ function CrmLiveChatPage() {
                       variant="outline"
                       className="h-7 text-[11px]"
                       onClick={() => {
-                        const id = convertToTicket(active.id);
-                        if (id) {
-                          // ticket created — link stays on session
-                        }
+                        void convertToTicket(active.id);
                       }}
                     >
                       Convert to ticket

@@ -47,6 +47,7 @@ import {
   useTicketStore,
   useUserStore,
 } from "@/stores";
+import { waitForCreatedTicket } from "@/stores/useTicketStore";
 import type { Ticket, TicketPriority, TicketStatus, TicketType } from "@/types";
 import { nowIso } from "@/types/common";
 
@@ -237,7 +238,7 @@ function ErpSupportDeskPage() {
     tableRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  function createTicket() {
+  async function createTicket() {
     if (!form.title.trim()) {
       toast.error("Enter a title");
       return;
@@ -248,7 +249,7 @@ function ErpSupportDeskPage() {
     }
     const today = nowIso().slice(0, 10);
     const projectId = projects.find((project) => project.companyId === form.companyId)?.id ?? "";
-    const ticket = addTicket({
+    const draft = addTicket({
       companyId: form.companyId,
       projectId,
       title: form.title.trim(),
@@ -261,6 +262,11 @@ function ErpSupportDeskPage() {
       developerId: currentUser?.id ?? "",
       assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
     });
+    const ticket = await waitForCreatedTicket(draft.id);
+    if (!ticket) {
+      toast.error("Could not create ticket");
+      return;
+    }
     toast.success("Ticket created");
     setCreateOpen(false);
     setForm({

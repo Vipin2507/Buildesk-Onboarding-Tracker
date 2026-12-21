@@ -94,6 +94,19 @@ function addTicketActivity(
     .run();
 }
 
+function nextSupportTicketId() {
+  const rows = getDb().select({ id: t.tickets.id }).from(t.tickets).all();
+  const used = new Set(rows.map((row) => row.id));
+  let max = 1000;
+  for (const id of used) {
+    const match = /^TKT-(\d+)$/.exec(id);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  let next = max + 1;
+  while (used.has(`TKT-${next}`)) next += 1;
+  return `TKT-${next}`;
+}
+
 export const listTickets = createServerFn({ method: "GET" }).handler(async () => {
   const user = requireUser();
   const rows = getDb()
@@ -153,7 +166,11 @@ export const createTicket = createServerFn({ method: "POST" })
       input.assignedUserId = user.id;
     }
     requireTechDeskAssignee(input.assignedUserId);
-    const id = clientId ?? `TKT-${newId().slice(0, 8).toUpperCase()}`;
+    const requestedId = clientId?.trim();
+    const idTaken = requestedId
+      ? Boolean(getDb().select({ id: t.tickets.id }).from(t.tickets).where(eq(t.tickets.id, requestedId)).get())
+      : true;
+    const id = requestedId && !idTaken ? requestedId : nextSupportTicketId();
     const resolutionStatus =
       input.status === "Resolved" || input.status === "Closed"
         ? "Resolved"

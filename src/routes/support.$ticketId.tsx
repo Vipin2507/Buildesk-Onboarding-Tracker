@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, History, MessageSquareText, Pencil, Trash2 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -7,7 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 
 import { supportPriorityDot, supportStatusPill, supportTypePill } from "@/components/crm/support/crm-support-visual";
-import { PageHeader, PageWrap, AnimatedSection } from "@/components/page-header";
+import { PageWrap } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { ConfirmDeleteDialog, EntityFormModal } from "@/components/entity-form-modal";
 import { DatePickerField } from "@/components/date-picker-field";
@@ -160,220 +160,230 @@ function TicketDetail() {
     setUpdateOpen(false);
   }
 
+  const description = parseTicketDescription(ticket.description ?? "");
+
   return (
-    <PageWrap>
-      <AnimatedSection className="mb-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2 gap-1.5 text-muted-foreground"
-          onClick={() => void navigate({ to: "/support" })}
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Support
-        </Button>
-      </AnimatedSection>
+    <PageWrap compact flushTop>
+      <div className="support-ticket">
+      <button type="button" className="support-ticket-back" onClick={() => void navigate({ to: "/support" })}>
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Support
+      </button>
 
-      <PageHeader
-        title={ticket.title}
-        subtitle={ticket.id}
-        actions={
-          canManageTickets ? (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                className="gap-1.5"
-                onClick={() => setUpdateOpen(true)}
-              >
-                <MessageSquareText className="h-4 w-4" />
-                Add Update
-              </Button>
-              <Button variant="outline" className="gap-1.5" onClick={openEdit}>
-                <Pencil className="h-4 w-4" />
-                Edit
-              </Button>
-              <Button
-                variant="outline"
-                className="gap-1.5 text-destructive hover:text-destructive"
-                onClick={() => setDeleteOpen(true)}
-              >
-                <Trash2 className="h-4 w-4" />
-                Delete
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
+      <div className="support-ticket-head">
+        <div>
+          <p className="support-ticket-kicker">{ticket.id}</p>
+          <h1 className="support-ticket-title">{ticket.title}</h1>
+          <div className="support-ticket-pills">
+            <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold", supportTypePill(ticket.type))}>
+              {ticket.type}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 py-0.5 text-[11px] font-semibold">
+              <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
+              {ticket.priority}
+            </span>
+            <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", supportStatusPill(ticket.status))}>
+              {ticket.status}
+            </span>
+          </div>
+        </div>
+        {canManageTickets ? (
+          <div className="support-ticket-actions">
+            <button type="button" className="support-ticket-btn" onClick={() => setUpdateOpen(true)}>
+              <MessageSquareText className="h-3.5 w-3.5" />
+              Add Update
+            </button>
+            <button type="button" className="support-ticket-btn" onClick={openEdit}>
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </button>
+            <button type="button" className="support-ticket-btn is-danger" onClick={() => setDeleteOpen(true)}>
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </button>
+          </div>
+        ) : null}
+      </div>
 
-      <AnimatedSection delay={0.04} className="mb-3 flex flex-wrap items-center gap-1.5">
-        <span
-          className={cn(
-            "inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold",
-            supportTypePill(ticket.type),
-          )}
-        >
-          {ticket.type}
-        </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 py-0.5 text-[10px] font-semibold">
-          <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
-          {ticket.priority}
-        </span>
-        <span
-          className={cn(
-            "inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-            supportStatusPill(ticket.status),
-          )}
-        >
-          {ticket.status}
-        </span>
-      </AnimatedSection>
-
-      <div className="grid gap-3 lg:grid-cols-[1fr_260px]">
-        <AnimatedSection delay={0.06} className="card-soft space-y-4 p-3 sm:p-4">
-          <div>
-            <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Description
-            </div>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-              {ticket.description?.trim()
-                ? ticket.description
-                : "No description provided."}
-            </p>
+      <div className="support-ticket-layout">
+        <div className="support-ticket-main">
+          <section className="support-ticket-section">
+            <h2 className="support-ticket-label">Description</h2>
+            {description.kind === "chat" ? (
+              <>
+                <p className="support-ticket-source">Converted from live chat · {description.sessionId}</p>
+                <div className="support-ticket-chat">
+                  {description.messages.map((message, index) => (
+                    <article
+                      key={`${message.speaker}-${index}`}
+                      className={cn("support-ticket-msg", message.speaker !== "Buildesk Assistant" && "is-visitor")}
+                    >
+                      {message.speaker ? <p className="support-ticket-speaker">{message.speaker}</p> : null}
+                      <p>{renderTicketText(message.text)}</p>
+                    </article>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="support-ticket-prose">
+                {ticket.description?.trim() ? renderTicketText(ticket.description) : "No description provided."}
+              </p>
+            )}
             {ticket.sourceDesignTicketId ? (
-              <p className="mt-3 text-sm">
+              <p className="mt-3">
                 <Link
                   to="/tickets/$ticketId"
                   params={{ ticketId: ticket.sourceDesignTicketId }}
-                  className="font-medium text-primary hover:underline"
+                  className="support-ticket-link"
                 >
                   Open linked Ticket Tracking item
                 </Link>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  Status syncs both ways with Ticket Tracking
-                </span>
               </p>
             ) : null}
-          </div>
+          </section>
 
-          <div>
-            <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Status
+          <section className="support-ticket-section">
+            <div className="support-ticket-work">
+              <div>
+                <h2 className="support-ticket-label">Status</h2>
+                <select
+                  value={ticket.status}
+                  disabled={!canManageTickets}
+                  onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
+                  className={cn("support-ticket-status", supportStatusPill(ticket.status))}
+                >
+                  {TICKET_KANBAN_COLUMNS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="support-ticket-notes">
+                <div>
+                  <h2 className="support-ticket-label">Action taken</h2>
+                  <p className={cn("support-ticket-value", !ticket.actionTaken?.trim() && "is-empty")}>
+                    {ticket.actionTaken?.trim() || "No action recorded yet."}
+                  </p>
+                </div>
+                <div>
+                  <h2 className="support-ticket-label">Resolution notes</h2>
+                  <p className={cn("support-ticket-value", !ticket.resolutionNotes?.trim() && "is-empty")}>
+                    {ticket.resolutionNotes?.trim() || "No resolution notes yet."}
+                  </p>
+                </div>
+              </div>
             </div>
-            <select
-              value={ticket.status}
-              disabled={!canManageTickets}
-              onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
-              className={cn(
-                "h-8 w-full max-w-xs rounded-full border px-3 text-xs font-semibold outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-60",
-                supportStatusPill(ticket.status),
-              )}
-            >
-              {TICKET_KANBAN_COLUMNS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
+          </section>
 
-          <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
-            <Meta label="Action Taken" value={ticket.actionTaken || "—"} />
-            <Meta label="Resolution Notes" value={ticket.resolutionNotes || "—"} />
-          </div>
-
-          <div className="border-t pt-4">
-            <div className="mb-3 flex items-center gap-2">
-              <History className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold">Complete Activity Log</h3>
-            </div>
+          <section className="support-ticket-section">
+            <h2 className="support-ticket-label">
+              <History className="mr-1 inline h-3.5 w-3.5" />
+              Activity
+            </h2>
             {ticketActivities.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No tracked updates yet.</p>
+              <p className="support-ticket-value is-empty">No tracked updates yet.</p>
             ) : (
-              <ol className="space-y-3">
+              <ol className="support-ticket-activity">
                 {ticketActivities
                   .slice()
                   .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
                   .map((activity) => (
-                    <li key={activity.id} className="rounded-lg border p-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-sm font-medium">
-                          {activity.eventType.replaceAll("_", " ")}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {formatDate(activity.createdAt)}
-                        </div>
-                      </div>
-                      {activity.remark ? (
-                        <p className="mt-2 whitespace-pre-wrap text-sm">{activity.remark}</p>
-                      ) : null}
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        {activity.actorName}
+                    <li key={activity.id} className="support-ticket-event">
+                      <span className="support-ticket-dot" aria-hidden />
+                      <div>
+                        <strong>{activity.eventType.replaceAll("_", " ")}</strong>
+                        {activity.remark ? <p>{activity.remark}</p> : null}
+                        <span>
+                          {activity.actorName} · {formatDate(activity.createdAt)}
+                        </span>
                       </div>
                     </li>
                   ))}
               </ol>
             )}
-          </div>
-        </AnimatedSection>
+          </section>
+        </div>
 
-        <AnimatedSection
-          delay={0.1}
-          className="card-soft space-y-3 p-3 sm:p-4 lg:sticky lg:top-20 lg:self-start"
-        >
-          <Meta
-            label="Company"
-            value={
-              company ? (
-                <Link
-                  to="/companies/$companyId"
-                  params={{ companyId: company.id }}
-                  className="font-medium text-primary hover:underline"
-                >
-                  {company.name}
-                </Link>
-              ) : (
-                "—"
-              )
-            }
-          />
-          <Meta
-            label="Project"
-            value={
-              project ? (
-                <Link
-                  to="/projects/$projectId"
-                  params={{ projectId: project.id }}
-                  search={{ tab: "onboarding" }}
-                  className="font-medium text-primary hover:underline"
-                >
-                  {project.name}
-                </Link>
-              ) : (
-                "—"
-              )
-            }
-          />
-          <Meta label="Developer" value={developer?.name ?? "—"} />
-          <Meta label="Internal Owner" value={owner?.name ?? "Unassigned"} />
-          <Meta label="Backend Assigned" value={ticket.backendAssigned ? "Yes" : "No"} />
-          <Meta label="Backend Assignee" value={backendAssignee?.name ?? "—"} />
-          <Meta
-            label="Forwarded to Backend"
-            value={ticket.backendForwardedAt ? formatDate(ticket.backendForwardedAt) : "—"}
-          />
-          <Meta label="Raised on" value={formatDate(ticket.raisedOn)} />
-          <Meta label="ETA" value={formatDate(ticket.eta)} />
-          <Meta
-            label="ETA Revised"
-            value={ticket.etaRevisedAt ? formatDate(ticket.etaRevisedAt) : "—"}
-          />
-          <Meta label="Resolution Status" value={ticket.resolutionStatus} />
-          <Meta
-            label="Resolution Date"
-            value={ticket.resolutionAt ? formatDate(ticket.resolutionAt) : "—"}
-          />
-          <Meta label="Updated" value={formatDate(ticket.updatedAt)} />
-        </AnimatedSection>
+        <aside className="support-ticket-side">
+          <h2 className="support-ticket-label">Details</h2>
+          <dl className="support-ticket-meta">
+            <div>
+              <dt>Company</dt>
+              <dd>
+                {company ? (
+                  <Link to="/companies/$companyId" params={{ companyId: company.id }} className="support-ticket-link">
+                    {company.name}
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Project</dt>
+              <dd>
+                {project ? (
+                  <Link
+                    to="/projects/$projectId"
+                    params={{ projectId: project.id }}
+                    search={{ tab: "onboarding" }}
+                    className="support-ticket-link"
+                  >
+                    {project.name}
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Developer</dt>
+              <dd>{developer?.name ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Internal owner</dt>
+              <dd>{owner?.name ?? "Unassigned"}</dd>
+            </div>
+            <div>
+              <dt>Backend assigned</dt>
+              <dd>{ticket.backendAssigned ? "Yes" : "No"}</dd>
+            </div>
+            <div>
+              <dt>Backend assignee</dt>
+              <dd>{backendAssignee?.name ?? "—"}</dd>
+            </div>
+            <div>
+              <dt>Forwarded to backend</dt>
+              <dd>{ticket.backendForwardedAt ? formatDate(ticket.backendForwardedAt) : "—"}</dd>
+            </div>
+            <div>
+              <dt>Raised on</dt>
+              <dd>{formatDate(ticket.raisedOn)}</dd>
+            </div>
+            <div>
+              <dt>ETA</dt>
+              <dd>{ticket.eta ? formatDate(ticket.eta) : "—"}</dd>
+            </div>
+            <div>
+              <dt>ETA revised</dt>
+              <dd>{ticket.etaRevisedAt ? formatDate(ticket.etaRevisedAt) : "—"}</dd>
+            </div>
+            <div>
+              <dt>Resolution status</dt>
+              <dd>{ticket.resolutionStatus}</dd>
+            </div>
+            <div>
+              <dt>Resolution date</dt>
+              <dd>{ticket.resolutionAt ? formatDate(ticket.resolutionAt) : "—"}</dd>
+            </div>
+            <div>
+              <dt>Updated</dt>
+              <dd>{formatDate(ticket.updatedAt)}</dd>
+            </div>
+          </dl>
+        </aside>
+      </div>
       </div>
 
       <EntityFormModal
@@ -603,11 +613,32 @@ function TicketDetail() {
   );
 }
 
-function Meta({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-0.5 text-sm">{value}</div>
-    </div>
-  );
+function parseTicketDescription(description: string) {
+  const trimmed = description.trim();
+  const match = /^Converted from live chat session ([^\n]+)\n+([\s\S]*)$/.exec(trimmed);
+  if (!match) return { kind: "plain" as const, text: trimmed };
+
+  const messages: { speaker: string; text: string }[] = [];
+  for (const line of match[2].split("\n")) {
+    const row = /^\[([^\]]+)\]\s?(.*)$/.exec(line);
+    if (row) {
+      messages.push({ speaker: row[1], text: row[2] });
+      continue;
+    }
+    if (messages.length === 0) {
+      if (line.trim()) messages.push({ speaker: "", text: line });
+      continue;
+    }
+    messages[messages.length - 1].text += `${messages[messages.length - 1].text ? "\n" : ""}${line}`;
+  }
+  return { kind: "chat" as const, sessionId: match[1], messages };
+}
+
+function renderTicketText(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, index) => {
+    const bold = /^\*\*([^*]+)\*\*$/.exec(part);
+    if (!bold) return <span key={index}>{part}</span>;
+    return <strong key={index}>{bold[1]}</strong>;
+  });
 }
