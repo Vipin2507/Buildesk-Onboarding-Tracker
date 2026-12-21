@@ -7,8 +7,8 @@ const MIGRATION_KEY = "buildesk-post-sales-checklist-v2";
 
 /**
  * Post Sales uses the onboarding checklist workflow (Project + checklist items).
- * - Recovers any legacy Post Sales step-tracker projects as checklist projects
- * - Enables the post-sales module for companies that have checklist projects
+ * Recovers any leftover Post Sales step-tracker projects as checklist projects.
+ * Company module opt-in stays as stored; a later disable must survive refresh.
  */
 export function migratePostSalesChecklistLink(): { recovered: number; enabled: number } {
   if (typeof localStorage !== "undefined" && localStorage.getItem(MIGRATION_KEY) === "done") {
@@ -20,6 +20,7 @@ export function migratePostSalesChecklistLink(): { recovered: number; enabled: n
   const { enableModule } = useCompanyStore.getState();
 
   let recovered = 0;
+  let enabled = 0;
 
   for (const ps of [...usePostSalesStore.getState().projects]) {
     const exists = useProjectStore
@@ -44,21 +45,14 @@ export function migratePostSalesChecklistLink(): { recovered: number; enabled: n
         startDate: company?.startDate || new Date().toISOString().slice(0, 10),
       });
       recovered += 1;
+      const postSalesModule = company?.modules?.find((m) => m.moduleKey === "post-sales");
+      if (company && !postSalesModule?.optedIn) {
+        enableModule(ps.companyId, "post-sales");
+        enabled += 1;
+      }
     }
 
     deletePostSalesProject(ps.id);
-  }
-
-  let enabled = 0;
-  const companyIds = new Set(useProjectStore.getState().projects.map((p) => p.companyId));
-  for (const companyId of companyIds) {
-    const company = useCompanyStore.getState().getById(companyId);
-    if (!company) continue;
-    const postSalesModule = company.modules?.find((m) => m.moduleKey === "post-sales");
-    if (!postSalesModule?.optedIn) {
-      enableModule(companyId, "post-sales");
-      enabled += 1;
-    }
   }
 
   if (typeof localStorage !== "undefined") localStorage.setItem(MIGRATION_KEY, "done");

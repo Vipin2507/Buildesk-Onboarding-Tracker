@@ -374,22 +374,31 @@ export function ModuleProjectChecklist({
                             {item.label}
                           </td>
                           {isYesNoChecklistItem(catalog, item.section, item.label) ? (
-                            <td colSpan={3} className="px-2 py-2 text-center">
+                            <td colSpan={3} className="px-2 py-2 align-middle">
                               <button
                                 type="button"
                                 disabled={na}
                                 onClick={() => openYesNoDialog(item)}
                                 className={cn(
-                                  "inline-flex min-h-9 min-w-[4.5rem] flex-col items-center justify-center rounded-md border px-1.5 py-1",
+                                  "mx-auto flex min-h-9 w-full max-w-[15.25rem] flex-col items-center justify-center gap-0.5 rounded-md border px-2 py-1",
                                   na && "cursor-not-allowed opacity-40",
                                   !na && isChecklistYes(item) && "border-success bg-success text-white",
+                                  !na && !isChecklistYes(item) && "border-input hover:border-primary",
                                 )}
                               >
-                                {!na && isChecklistYes(item) ? <Check className="h-3.5 w-3.5" /> : null}
-                                {!na && isChecklistYes(item) ? "Yes" : "No"}
+                                <span className="inline-flex items-center gap-1 text-xs font-medium">
+                                  {!na && isChecklistYes(item) ? <Check className="h-3.5 w-3.5" /> : null}
+                                  {!na && isChecklistYes(item) ? "Yes" : "No"}
+                                </span>
                                 {!na && isChecklistYes(item) && item.liveAt ? (
-                                  <span className="text-[9px] leading-tight">{formatDate(item.liveAt)}</span>
-                                ) : null}
+                                  <span className="text-[9px] font-normal leading-tight opacity-90">
+                                    {formatDate(item.liveAt)}
+                                  </span>
+                                ) : !na ? (
+                                  <span className="text-[9px] font-normal leading-tight text-muted-foreground">Date</span>
+                                ) : (
+                                  <span className="text-[10px] text-muted-foreground">—</span>
+                                )}
                               </button>
                             </td>
                           ) : (["collected", "uploaded", "live"] as const).map((phase) => {

@@ -19,6 +19,7 @@ const PERSIST_ALLOWLIST = new Set([
   `${BUILDESK_PREFIX}crm-automation-v1`,
   `${BUILDESK_PREFIX}crm-master-config-v1`,
   `${BUILDESK_PREFIX}crm-app-settings-v1`,
+  `${BUILDESK_PREFIX}post-sales-checklist-v2`,
 ]);
 
 /** Legacy / oversized entity caches — safe to wipe; SQLite is authoritative. */
