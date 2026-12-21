@@ -1,17 +1,30 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { Bolt, Mail, MessageCircle } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Bolt, FileText, LayoutDashboard, Mail, MessageCircle, Settings2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import {
+  DEFAULT_N8N_WEBHOOK_BASE,
+  DEFAULT_WAHA_API_KEY,
+  DEFAULT_WAHA_API_URL,
+  DEFAULT_WAHA_SESSION,
+  N8N_EMAIL_SEGMENT,
+  N8N_HEALTH_SEGMENT,
+} from "@/data/automationDefaults";
+import { cn } from "@/lib/utils";
+import { Route } from "@/routes/admin.automation";
 import {
   adminSaveTechDeskAutomation,
+  adminSaveTechDeskWebhooks,
   adminTechDeskAutomation,
   adminTechDeskChannelStatus,
+  adminTechDeskHealthCheck,
+  adminTestTechDeskChannel,
 } from "@/server/api/command-center";
-import { cn } from "@/lib/utils";
 
 type AutomationDraft = {
   emailOnCreate: boolean;
@@ -23,7 +36,22 @@ type AutomationDraft = {
   assignEmailSubject: string;
   assignEmailBody: string;
   assignWhatsappBody: string;
+  automationsEnabled: boolean;
+  n8nWebhookBase: string;
+  emailEnabled: boolean;
+  emailCc: string;
+  wahaApiUrl: string;
+  wahaApiKey: string;
+  wahaSessionName: string;
+  wahaEnabled: boolean;
+  healthHttpMethod: "GET" | "POST";
 };
+
+const TABS = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "rules", label: "Rules", icon: FileText },
+  { id: "webhooks", label: "Webhooks", icon: Settings2 },
+] as const;
 
 const PLACEHOLDERS = [
   "{{assigneeName}}",
@@ -38,6 +66,8 @@ const PLACEHOLDERS = [
 
 export function AdminAutomationPage() {
   const client = useQueryClient();
+  const navigate = useNavigate({ from: "/admin/automation" });
+  const { tab } = Route.useSearch();
   const automationQuery = useQuery({
     queryKey: ["admin-tech-desk-automation"],
     queryFn: () => adminTechDeskAutomation(),
@@ -51,18 +81,37 @@ export function AdminAutomationPage() {
   const [draft, setDraft] = useState<AutomationDraft | null>(null);
   const [extraEmails, setExtraEmails] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testEmail, setTestEmail] = useState("");
+  const [testPhone, setTestPhone] = useState("");
+  const [health, setHealth] = useState<{
+    email: { ok: boolean; message: string };
+    whatsapp: { ok: boolean; message: string };
+  } | null>(null);
   const current = draft ?? saved;
 
   useEffect(() => {
     if (saved && !draft) setDraft(saved);
   }, [saved, draft]);
 
-  async function save() {
+  async function refresh() {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["admin-tech-desk-automation"] }),
+      client.invalidateQueries({ queryKey: ["admin-tech-desk-channel-status"] }),
+    ]);
+  }
+
+  async function saveRules() {
     if (!current) return;
     setSaving(true);
     const result = await adminSaveTechDeskAutomation({
       data: {
-        ...current,
+        emailOnCreate: current.emailOnCreate,
+        emailOnAssign: current.emailOnAssign,
+        emailOnUpdate: current.emailOnUpdate,
+        emailOnClose: current.emailOnClose,
+        whatsappOnAssign: current.whatsappOnAssign,
         extraEmails:
           extraEmails == null
             ? current.extraEmails
@@ -70,6 +119,9 @@ export function AdminAutomationPage() {
                 .split(/[,\n]/)
                 .map((value) => value.trim())
                 .filter(Boolean),
+        assignEmailSubject: current.assignEmailSubject,
+        assignEmailBody: current.assignEmailBody,
+        assignWhatsappBody: current.assignWhatsappBody,
       },
     });
     setSaving(false);
@@ -80,7 +132,60 @@ export function AdminAutomationPage() {
     toast.success("Automation rules saved");
     setDraft(result.data);
     setExtraEmails(null);
-    await client.invalidateQueries({ queryKey: ["admin-tech-desk-automation"] });
+    await refresh();
+  }
+
+  async function saveWebhooks() {
+    if (!current) return;
+    setSaving(true);
+    const result = await adminSaveTechDeskWebhooks({
+      data: {
+        automationsEnabled: current.automationsEnabled,
+        n8nWebhookBase: current.n8nWebhookBase,
+        emailEnabled: current.emailEnabled,
+        emailCc: current.emailCc,
+        wahaApiUrl: current.wahaApiUrl,
+        wahaApiKey: current.wahaApiKey,
+        wahaSessionName: current.wahaSessionName,
+        wahaEnabled: current.wahaEnabled,
+        healthHttpMethod: current.healthHttpMethod,
+      },
+    });
+    setSaving(false);
+    if (!result.success) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success("Webhook settings saved");
+    setDraft(result.data);
+    await refresh();
+  }
+
+  async function runHealthCheck() {
+    setChecking(true);
+    const result = await adminTechDeskHealthCheck();
+    setChecking(false);
+    if (!result.success) {
+      toast.error(result.error);
+      return;
+    }
+    setHealth(result.data);
+    toast.success("Health check completed");
+    await refresh();
+  }
+
+  async function sendTest(channel: "email" | "whatsapp") {
+    const to = channel === "email" ? testEmail.trim() : testPhone.trim();
+    if (!to) {
+      toast.error(channel === "email" ? "Enter a test email" : "Enter a test phone number");
+      return;
+    }
+    const result = await adminTestTechDeskChannel({ data: { channel, to } });
+    if (!result.success) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success(channel === "email" ? "Test email sent" : "Test WhatsApp sent");
   }
 
   return (
@@ -93,34 +198,100 @@ export function AdminAutomationPage() {
           <div>
             <h1 className="text-[26px] font-semibold leading-none tracking-tight">Automation</h1>
             <p className="mt-1.5 max-w-2xl text-[13px] text-slate-500">
-              Tech Support rules for email and WhatsApp. Assignment messages go to the tech executive
-              on the ticket.
+              Tech Support email via n8n <code className="rounded bg-slate-100 px-1 dark:bg-white/10">{N8N_EMAIL_SEGMENT}</code>
+              {" "}and WhatsApp via WAHA. These webhooks belong to the admin panel.
             </p>
           </div>
         </div>
-        <Button type="button" className="h-8 text-xs" disabled={!current || saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save rules"}
-        </Button>
+        {tab === "rules" ? (
+          <Button type="button" className="h-8 text-xs" disabled={!current || saving} onClick={() => void saveRules()}>
+            {saving ? "Saving…" : "Save rules"}
+          </Button>
+        ) : null}
+        {tab === "webhooks" ? (
+          <Button type="button" className="h-8 text-xs" disabled={!current || saving} onClick={() => void saveWebhooks()}>
+            {saving ? "Saving…" : "Save webhooks"}
+          </Button>
+        ) : null}
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2">
-        <ChannelCard
-          icon={Mail}
-          title="Email"
-          ready={status?.emailReady}
-          hint={status?.emailHint ?? "Checking email channel…"}
-        />
-        <ChannelCard
-          icon={MessageCircle}
-          title="WhatsApp"
-          ready={status?.whatsappReady}
-          hint={status?.whatsappHint ?? "Checking WhatsApp channel…"}
-        />
+      <div className="flex gap-0.5 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/10 dark:bg-white/5">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => void navigate({ search: { tab: item.id } })}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium",
+                active
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#0E1C33] dark:text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
       {!current ? (
-        <p className="text-sm text-slate-500">Loading automation rules…</p>
-      ) : (
+        <p className="text-sm text-slate-500">Loading automation…</p>
+      ) : tab === "overview" ? (
+        <div className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <ChannelCard
+              icon={Mail}
+              title="Email"
+              ready={health ? health.email.ok : status?.emailReady}
+              hint={health?.email.message ?? status?.emailHint ?? "Checking email channel…"}
+            />
+            <ChannelCard
+              icon={MessageCircle}
+              title="WhatsApp"
+              ready={health ? health.whatsapp.ok : status?.whatsappReady}
+              hint={health?.whatsapp.message ?? status?.whatsappHint ?? "Checking WhatsApp channel…"}
+            />
+          </div>
+          <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">Channel check</h2>
+                <p className="mt-1 text-[13px] text-slate-500">
+                  Health check pings <code className="rounded bg-slate-100 px-1 dark:bg-white/10">{N8N_HEALTH_SEGMENT}</code>
+                  {status?.healthWebhook ? ` · ${status.healthWebhook}` : ""}.
+                </p>
+              </div>
+              <Button type="button" variant="outline" className="h-8 text-xs" disabled={checking} onClick={() => void runHealthCheck()}>
+                {checking ? "Checking…" : "Run health check"}
+              </Button>
+            </div>
+            <div className="mt-3 grid gap-3 lg:grid-cols-2">
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-500">Send a test email</span>
+                <div className="flex gap-1.5">
+                  <Input value={testEmail} onChange={(event) => setTestEmail(event.target.value)} placeholder="tech@buildesk.com" />
+                  <Button type="button" className="h-9 shrink-0 text-xs" onClick={() => void sendTest("email")}>
+                    Send
+                  </Button>
+                </div>
+              </label>
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-500">Send a test WhatsApp</span>
+                <div className="flex gap-1.5">
+                  <Input value={testPhone} onChange={(event) => setTestPhone(event.target.value)} placeholder="9876543210" />
+                  <Button type="button" className="h-9 shrink-0 text-xs" onClick={() => void sendTest("whatsapp")}>
+                    Send
+                  </Button>
+                </div>
+              </label>
+            </div>
+          </section>
+        </div>
+      ) : tab === "rules" ? (
         <>
           <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
             <h2 className="text-sm font-semibold">Ticket assigned</h2>
@@ -168,9 +339,7 @@ export function AdminAutomationPage() {
                 </label>
               </RuleCard>
             </div>
-            <p className="mt-3 text-[11px] text-slate-500">
-              Placeholders: {PLACEHOLDERS.join(" ")}
-            </p>
+            <p className="mt-3 text-[11px] text-slate-500">Placeholders: {PLACEHOLDERS.join(" ")}</p>
           </section>
 
           <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
@@ -215,6 +384,124 @@ export function AdminAutomationPage() {
             .
           </p>
         </>
+      ) : (
+        <div className="space-y-3">
+          <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <div>
+                <div className="font-semibold">Automations enabled</div>
+                <div className="text-[12px] text-slate-500">Master switch for admin email and WhatsApp sends.</div>
+              </div>
+              <Switch
+                checked={current.automationsEnabled}
+                onCheckedChange={(value) => setDraft({ ...current, automationsEnabled: value === true })}
+                size="sm"
+              />
+            </label>
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
+            <h2 className="text-sm font-semibold">Email (n8n)</h2>
+            <p className="mt-1 text-[12px] text-slate-500">
+              Webhook base. The app appends <code className="rounded bg-slate-100 px-1 dark:bg-white/10">{N8N_EMAIL_SEGMENT}</code>.
+            </p>
+            <label className="mt-3 block text-xs">
+              <span className="mb-1 block text-slate-500">n8n webhook base</span>
+              <Input
+                value={current.n8nWebhookBase}
+                onChange={(event) => setDraft({ ...current, n8nWebhookBase: event.target.value })}
+                className="font-mono text-xs"
+                placeholder={DEFAULT_N8N_WEBHOOK_BASE}
+              />
+            </label>
+            <p className="mt-2 break-all font-mono text-[11px] text-slate-500">
+              {(current.n8nWebhookBase || DEFAULT_N8N_WEBHOOK_BASE).replace(/\/+$/, "")}/{N8N_EMAIL_SEGMENT}
+            </p>
+            <label className="mt-3 block text-xs">
+              <span className="mb-1 block text-slate-500">Global email CC (optional)</span>
+              <Input
+                value={current.emailCc}
+                onChange={(event) => setDraft({ ...current, emailCc: event.target.value })}
+                placeholder="manager@company.com"
+              />
+            </label>
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <Switch
+                checked={current.emailEnabled}
+                onCheckedChange={(value) => setDraft({ ...current, emailEnabled: value === true })}
+                size="sm"
+              />
+              Email channel enabled
+            </label>
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
+            <h2 className="text-sm font-semibold">WhatsApp (WAHA)</h2>
+            <p className="mt-1 text-[12px] text-slate-500">
+              Text messages via <code className="rounded bg-slate-100 px-1 dark:bg-white/10">POST /api/sendText</code>.
+            </p>
+            <div className="mt-3 grid gap-3">
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-500">WAHA API URL</span>
+                <Input
+                  value={current.wahaApiUrl}
+                  onChange={(event) => setDraft({ ...current, wahaApiUrl: event.target.value })}
+                  className="font-mono text-xs"
+                  placeholder={DEFAULT_WAHA_API_URL}
+                />
+              </label>
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-500">API key</span>
+                <div className="flex gap-1.5">
+                  <Input
+                    type={showApiKey ? "text" : "password"}
+                    value={current.wahaApiKey}
+                    onChange={(event) => setDraft({ ...current, wahaApiKey: event.target.value })}
+                    className="font-mono text-xs"
+                    placeholder={DEFAULT_WAHA_API_KEY}
+                  />
+                  <Button type="button" variant="outline" className="h-9 px-2 text-xs" onClick={() => setShowApiKey((value) => !value)}>
+                    {showApiKey ? "Hide" : "Show"}
+                  </Button>
+                </div>
+              </label>
+              <label className="text-xs">
+                <span className="mb-1 block text-slate-500">Session name</span>
+                <Input
+                  value={current.wahaSessionName}
+                  onChange={(event) => setDraft({ ...current, wahaSessionName: event.target.value })}
+                  className="font-mono text-xs"
+                  placeholder={DEFAULT_WAHA_SESSION}
+                />
+              </label>
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <Switch
+                checked={current.wahaEnabled}
+                onCheckedChange={(value) => setDraft({ ...current, wahaEnabled: value === true })}
+                size="sm"
+              />
+              WAHA enabled
+            </label>
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-white/10 dark:bg-[#0E1C33]">
+            <h2 className="text-sm font-semibold">Health check (n8n)</h2>
+            <p className="mt-1 text-[12px] text-slate-500">
+              Pings <code className="rounded bg-slate-100 px-1 dark:bg-white/10">{N8N_HEALTH_SEGMENT}</code> under the n8n webhook base.
+            </p>
+            <select
+              className="mt-3 h-9 w-full rounded-md border border-input bg-transparent px-2 text-xs"
+              value={current.healthHttpMethod}
+              onChange={(event) =>
+                setDraft({ ...current, healthHttpMethod: event.target.value === "GET" ? "GET" : "POST" })
+              }
+            >
+              <option value="POST">POST</option>
+              <option value="GET">GET</option>
+            </select>
+          </section>
+        </div>
       )}
     </div>
   );

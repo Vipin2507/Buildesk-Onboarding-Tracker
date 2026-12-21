@@ -1,6 +1,7 @@
 import { eachDayOfInterval, format, startOfDay, subDays } from "date-fns";
-import { motion } from "framer-motion";
-import { useMemo } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { BarChart3, ChevronDown } from "lucide-react";
+import { useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -134,15 +135,63 @@ export function CrmTicketsAnalytics({
     return Math.round((sum / tickets.length) * 10) / 10;
   }, [tickets]);
 
+  const [open, setOpen] = useState(false);
+
   return (
-    <div className="grid gap-3 lg:grid-cols-3">
+    <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-sm">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/40 sm:px-4"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <BarChart3 className="h-3.5 w-3.5" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-[12px] font-semibold text-foreground">Analytics</div>
+            <div className="truncate text-[10px] text-muted-foreground">
+              Pending mix, 30-day trend, and aging health
+            </div>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <span className="rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+              {pendingTotal} pending
+            </span>
+            <span className="rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+              {agingStats.onTrackPct}% on track
+            </span>
+          </div>
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 text-muted-foreground transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              open && "rotate-180",
+            )}
+          />
+        </div>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {open ? (
+          <motion.div
+            key="ticket-analytics"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.38, ease: TICKET_EASE }}
+            className="overflow-hidden"
+          >
+            <div className="grid gap-4 border-t border-border/70 p-3 sm:p-4 lg:grid-cols-3">
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: TICKET_EASE }}
-        className="rounded-xl border border-border/80 bg-gradient-to-b from-violet-500/[0.06] via-card to-card p-3 shadow-sm"
+        className="rounded-xl border border-border/80 bg-gradient-to-b from-violet-500/[0.06] via-card to-card p-4 shadow-sm"
       >
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Pending
           </h3>
@@ -154,7 +203,7 @@ export function CrmTicketsAnalytics({
           <EmptyChart label="No pending tickets" />
         ) : (
           <>
-            <div className="relative h-44">
+            <div className="relative h-48">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -194,7 +243,7 @@ export function CrmTicketsAnalytics({
                 </div>
               </div>
             </div>
-            <div className="mt-1 flex flex-wrap justify-center gap-x-3 gap-y-1">
+            <div className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1.5">
               {pendingByExecutive.slice(0, 6).map((entry) => (
                 <button
                   key={entry.name}
@@ -223,15 +272,15 @@ export function CrmTicketsAnalytics({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.06, ease: TICKET_EASE }}
-        className="rounded-xl border border-border/80 bg-gradient-to-b from-sky-500/[0.06] via-card to-card p-3 shadow-sm"
+        className="rounded-xl border border-border/80 bg-gradient-to-b from-sky-500/[0.06] via-card to-card p-4 shadow-sm"
       >
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Ticket Status Trend
           </h3>
           <span className="text-[10px] text-muted-foreground">Last 30 days</span>
         </div>
-        <div className="h-44">
+        <div className="h-48">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={trendData} margin={{ top: 6, right: 8, left: -18, bottom: 0 }}>
               <defs>
@@ -276,7 +325,7 @@ export function CrmTicketsAnalytics({
             </AreaChart>
           </ResponsiveContainer>
         </div>
-        <div className="mt-1 flex justify-center gap-4 text-[10px] text-muted-foreground">
+        <div className="mt-3 flex justify-center gap-4 text-[10px] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#009bff]" /> Created
           </span>
@@ -290,9 +339,9 @@ export function CrmTicketsAnalytics({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.12, ease: TICKET_EASE }}
-        className="rounded-xl border border-border/80 bg-gradient-to-b from-emerald-500/[0.06] via-card to-card p-3 shadow-sm"
+        className="rounded-xl border border-border/80 bg-gradient-to-b from-emerald-500/[0.06] via-card to-card p-4 shadow-sm"
       >
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Aging Health
           </h3>
@@ -300,7 +349,7 @@ export function CrmTicketsAnalytics({
             Target &lt; {TICKET_AGING_DAYS}d open
           </span>
         </div>
-        <div className="relative mx-auto h-40 w-full max-w-[220px]">
+        <div className="relative mx-auto h-44 w-full max-w-[240px]">
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
@@ -336,7 +385,7 @@ export function CrmTicketsAnalytics({
             <div className="text-[10px] font-medium text-muted-foreground">On track</div>
           </div>
         </div>
-        <div className="mt-1 grid grid-cols-2 gap-2 text-center text-[10px]">
+        <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[10px]">
           <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-2 py-1.5">
             <div className="font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               {agingStats.onTrackPct}%
@@ -350,16 +399,20 @@ export function CrmTicketsAnalytics({
             <div className="text-muted-foreground">Aging</div>
           </div>
         </div>
-        <p className="mt-2 text-center text-[10px] text-muted-foreground">
+        <p className="mt-3 text-center text-[10px] text-muted-foreground">
           Avg age {avgDaysOpen}d · {agingStats.aging} of {agingStats.active} active aging
         </p>
       </motion.section>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
 
 function EmptyChart({ label }: { label: string }) {
   return (
-    <div className="flex h-44 items-center justify-center text-xs text-muted-foreground">{label}</div>
+    <div className="flex h-48 items-center justify-center text-xs text-muted-foreground">{label}</div>
   );
 }

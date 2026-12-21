@@ -38,12 +38,15 @@ import {
   workSummary,
 } from "@/server/lib/command-center";
 import {
+  checkTechDeskAutomationHealth,
   getTechDeskAutomation,
   getTechDeskChannelStatus,
   listTechDeskUsers,
   removeTechDeskUser,
   saveTechDeskAutomation,
   saveTechDeskUser,
+  saveTechDeskWebhooks,
+  testTechDeskChannel,
 } from "@/server/lib/tech-desk";
 import {
   createAnalystApiKey,
@@ -335,6 +338,46 @@ export const adminTechDeskAutomation = createServerFn({ method: "GET" }).handler
 export const adminTechDeskChannelStatus = createServerFn({ method: "GET" }).handler(async () =>
   guard(() => getTechDeskChannelStatus()),
 );
+
+export const adminSaveTechDeskWebhooks = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        automationsEnabled: z.boolean(),
+        n8nWebhookBase: z.string(),
+        emailEnabled: z.boolean(),
+        emailCc: z.string().optional(),
+        wahaApiUrl: z.string(),
+        wahaApiKey: z.string(),
+        wahaSessionName: z.string(),
+        wahaEnabled: z.boolean(),
+        healthHttpMethod: z.enum(["GET", "POST"]),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => guard(() => saveTechDeskWebhooks(data)));
+
+export const adminTechDeskHealthCheck = createServerFn({ method: "POST" }).handler(async () => {
+  try {
+    return resultOk(await checkTechDeskAutomationHealth());
+  } catch (error) {
+    if (error instanceof ApiError) return resultErr(error.message);
+    throw error;
+  }
+});
+
+export const adminTestTechDeskChannel = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ channel: z.enum(["email", "whatsapp"]), to: z.string().min(3) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    try {
+      return resultOk(await testTechDeskChannel(data));
+    } catch (error) {
+      if (error instanceof ApiError) return resultErr(error.message);
+      throw error;
+    }
+  });
 
 const techDeskUserInput = z.object({
   id: z.string().optional(),

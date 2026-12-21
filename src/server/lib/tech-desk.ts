@@ -1,9 +1,15 @@
 import { eq } from "drizzle-orm";
 
 import { absoluteAppUrl } from "@/lib/app-base-url";
-import { phoneToWahaChatId } from "@/lib/automationEndpoints";
+import { automationMessageToEmailHtml } from "@/lib/automation-message-format";
+import { buildN8nWebhookUrl, phoneToWahaChatId } from "@/lib/automationEndpoints";
 import { resolveUserWorkEmail } from "@/lib/user-email";
-import { DEFAULT_WAHA_CONFIG } from "@/data/automationDefaults";
+import {
+  DEFAULT_N8N_WEBHOOK_BASE,
+  DEFAULT_WAHA_CONFIG,
+  N8N_EMAIL_SEGMENT,
+  N8N_HEALTH_SEGMENT,
+} from "@/data/automationDefaults";
 import { ApiError, hashPassword, newId, nowIso, toPublicUser } from "@/server/auth/session";
 import { getDb, getSqlite } from "@/server/db/client";
 import { appConfig, companies, crmAccounts, users } from "@/server/db/schema";
@@ -47,6 +53,15 @@ export type TechDeskAutomation = {
   assignEmailSubject: string;
   assignEmailBody: string;
   assignWhatsappBody: string;
+  automationsEnabled: boolean;
+  n8nWebhookBase: string;
+  emailEnabled: boolean;
+  emailCc: string;
+  wahaApiUrl: string;
+  wahaApiKey: string;
+  wahaSessionName: string;
+  wahaEnabled: boolean;
+  healthHttpMethod: "GET" | "POST";
 };
 
 export type TechDeskChannelStatus = {
@@ -54,6 +69,8 @@ export type TechDeskChannelStatus = {
   whatsappReady: boolean;
   emailHint: string;
   whatsappHint: string;
+  emailWebhook: string;
+  healthWebhook: string;
 };
 
 const DEFAULT_AUTOMATION: TechDeskAutomation = {
@@ -66,6 +83,15 @@ const DEFAULT_AUTOMATION: TechDeskAutomation = {
   assignEmailSubject: DEFAULT_ASSIGN_EMAIL_SUBJECT,
   assignEmailBody: DEFAULT_ASSIGN_EMAIL_BODY,
   assignWhatsappBody: DEFAULT_ASSIGN_WHATSAPP_BODY,
+  automationsEnabled: true,
+  n8nWebhookBase: DEFAULT_N8N_WEBHOOK_BASE,
+  emailEnabled: true,
+  emailCc: "",
+  wahaApiUrl: DEFAULT_WAHA_CONFIG.apiUrl,
+  wahaApiKey: DEFAULT_WAHA_CONFIG.apiKey,
+  wahaSessionName: DEFAULT_WAHA_CONFIG.sessionName,
+  wahaEnabled: DEFAULT_WAHA_CONFIG.isEnabled,
+  healthHttpMethod: "POST",
 };
 
 let schemaReady = false;
@@ -96,25 +122,92 @@ function textOrDefault(value: unknown, fallback: string) {
   return typeof value === "string" && value.trim() ? value : fallback;
 }
 
+function seedWebhookDefaults(): Pick<
+  TechDeskAutomation,
+  | "automationsEnabled"
+  | "n8nWebhookBase"
+  | "emailEnabled"
+  | "emailCc"
+  | "wahaApiUrl"
+  | "wahaApiKey"
+  | "wahaSessionName"
+  | "wahaEnabled"
+  | "healthHttpMethod"
+> {
+  const erp = readAutomationSnapshot("automation");
+  const crm = readAutomationSnapshot("crm-automation");
+  const waha = { ...DEFAULT_WAHA_CONFIG, ...(erp?.waha ?? crm?.waha ?? {}) };
+  const emailEp = erp?.endpoints?.find((endpoint) => endpoint.channel === "email");
+  return {
+    automationsEnabled: erp?.settings?.automationsEnabled !== false,
+    n8nWebhookBase:
+      erp?.settings?.n8nWebhookBase?.trim() ||
+      n8nBaseFromWebhook(emailEp?.webhookUrl) ||
+      DEFAULT_N8N_WEBHOOK_BASE,
+    emailEnabled: emailEp?.isEnabled !== false,
+    emailCc: "",
+    wahaApiUrl: waha.apiUrl || DEFAULT_WAHA_CONFIG.apiUrl,
+    wahaApiKey: waha.apiKey || DEFAULT_WAHA_CONFIG.apiKey,
+    wahaSessionName: waha.sessionName || DEFAULT_WAHA_CONFIG.sessionName,
+    wahaEnabled: waha.isEnabled !== false,
+    healthHttpMethod: "POST",
+  };
+}
+
+function n8nBaseFromWebhook(url: string | undefined) {
+  const value = url?.trim();
+  if (!value) return "";
+  return value.replace(/\/+$/, "").replace(/\/[^/]+$/, "");
+}
+
+function normalizeAutomation(parsed: Partial<TechDeskAutomation> | null): TechDeskAutomation {
+  const seeded = seedWebhookDefaults();
+  return {
+    emailOnCreate: parsed?.emailOnCreate !== false,
+    emailOnAssign: parsed?.emailOnAssign !== false,
+    emailOnUpdate: parsed?.emailOnUpdate !== false,
+    emailOnClose: parsed?.emailOnClose !== false,
+    whatsappOnAssign: parsed?.whatsappOnAssign !== false,
+    extraEmails: normalizeEmails(Array.isArray(parsed?.extraEmails) ? parsed.extraEmails : []),
+    assignEmailSubject: textOrDefault(parsed?.assignEmailSubject, DEFAULT_ASSIGN_EMAIL_SUBJECT),
+    assignEmailBody: textOrDefault(parsed?.assignEmailBody, DEFAULT_ASSIGN_EMAIL_BODY),
+    assignWhatsappBody: textOrDefault(parsed?.assignWhatsappBody, DEFAULT_ASSIGN_WHATSAPP_BODY),
+    automationsEnabled: parsed?.automationsEnabled ?? seeded.automationsEnabled,
+    n8nWebhookBase: textOrDefault(parsed?.n8nWebhookBase, seeded.n8nWebhookBase),
+    emailEnabled: parsed?.emailEnabled ?? seeded.emailEnabled,
+    emailCc: typeof parsed?.emailCc === "string" ? parsed.emailCc : seeded.emailCc,
+    wahaApiUrl: textOrDefault(parsed?.wahaApiUrl, seeded.wahaApiUrl),
+    wahaApiKey: textOrDefault(parsed?.wahaApiKey, seeded.wahaApiKey),
+    wahaSessionName: textOrDefault(parsed?.wahaSessionName, seeded.wahaSessionName),
+    wahaEnabled: parsed?.wahaEnabled ?? seeded.wahaEnabled,
+    healthHttpMethod: parsed?.healthHttpMethod === "GET" ? "GET" : "POST",
+  };
+}
+
+function writeTechDeskConfig(next: TechDeskAutomation) {
+  const now = nowIso();
+  const db = getDb();
+  const existing = db.select().from(appConfig).where(eq(appConfig.key, CONFIG_KEY)).get();
+  if (existing) {
+    db.update(appConfig)
+      .set({ valueJson: JSON.stringify(next), updatedAt: now })
+      .where(eq(appConfig.key, CONFIG_KEY))
+      .run();
+  } else {
+    db.insert(appConfig)
+      .values({ key: CONFIG_KEY, valueJson: JSON.stringify(next), updatedAt: now })
+      .run();
+  }
+}
+
 export function getTechDeskAutomation(): TechDeskAutomation {
   ensureTechDeskSchema();
   const row = getDb().select().from(appConfig).where(eq(appConfig.key, CONFIG_KEY)).get();
-  if (!row?.valueJson) return { ...DEFAULT_AUTOMATION, extraEmails: [] };
+  if (!row?.valueJson) return normalizeAutomation(null);
   try {
-    const parsed = JSON.parse(row.valueJson) as Partial<TechDeskAutomation>;
-    return {
-      emailOnCreate: parsed.emailOnCreate !== false,
-      emailOnAssign: parsed.emailOnAssign !== false,
-      emailOnUpdate: parsed.emailOnUpdate !== false,
-      emailOnClose: parsed.emailOnClose !== false,
-      whatsappOnAssign: parsed.whatsappOnAssign !== false,
-      extraEmails: normalizeEmails(Array.isArray(parsed.extraEmails) ? parsed.extraEmails : []),
-      assignEmailSubject: textOrDefault(parsed.assignEmailSubject, DEFAULT_ASSIGN_EMAIL_SUBJECT),
-      assignEmailBody: textOrDefault(parsed.assignEmailBody, DEFAULT_ASSIGN_EMAIL_BODY),
-      assignWhatsappBody: textOrDefault(parsed.assignWhatsappBody, DEFAULT_ASSIGN_WHATSAPP_BODY),
-    };
+    return normalizeAutomation(JSON.parse(row.valueJson) as Partial<TechDeskAutomation>);
   } catch {
-    return { ...DEFAULT_AUTOMATION, extraEmails: [] };
+    return normalizeAutomation(null);
   }
 }
 
@@ -129,6 +222,7 @@ export function saveTechDeskAutomation(input: Partial<TechDeskAutomation> & {
   ensureTechDeskSchema();
   const current = getTechDeskAutomation();
   const next: TechDeskAutomation = {
+    ...current,
     emailOnCreate: Boolean(input.emailOnCreate),
     emailOnAssign: Boolean(input.emailOnAssign),
     emailOnUpdate: Boolean(input.emailOnUpdate),
@@ -139,20 +233,50 @@ export function saveTechDeskAutomation(input: Partial<TechDeskAutomation> & {
     assignEmailBody: textOrDefault(input.assignEmailBody, current.assignEmailBody),
     assignWhatsappBody: textOrDefault(input.assignWhatsappBody, current.assignWhatsappBody),
   };
-  const now = nowIso();
-  const db = getDb();
-  const existing = db.select().from(appConfig).where(eq(appConfig.key, CONFIG_KEY)).get();
-  if (existing) {
-    db.update(appConfig)
-      .set({ valueJson: JSON.stringify(next), updatedAt: now })
-      .where(eq(appConfig.key, CONFIG_KEY))
-      .run();
-  } else {
-    db.insert(appConfig)
-      .values({ key: CONFIG_KEY, valueJson: JSON.stringify(next), updatedAt: now })
-      .run();
-  }
-  writeAdminAudit(actor, "tech-desk.settings", "tech-desk", CONFIG_KEY, next);
+  writeTechDeskConfig(next);
+  writeAdminAudit(actor, "tech-desk.settings", "tech-desk", CONFIG_KEY, {
+    emailOnCreate: next.emailOnCreate,
+    emailOnAssign: next.emailOnAssign,
+    emailOnUpdate: next.emailOnUpdate,
+    emailOnClose: next.emailOnClose,
+    whatsappOnAssign: next.whatsappOnAssign,
+  });
+  return next;
+}
+
+export function saveTechDeskWebhooks(input: {
+  automationsEnabled: boolean;
+  n8nWebhookBase: string;
+  emailEnabled: boolean;
+  emailCc?: string;
+  wahaApiUrl: string;
+  wahaApiKey: string;
+  wahaSessionName: string;
+  wahaEnabled: boolean;
+  healthHttpMethod: "GET" | "POST";
+}) {
+  const actor = requirePlatformOwner();
+  ensureTechDeskSchema();
+  const current = getTechDeskAutomation();
+  const next: TechDeskAutomation = {
+    ...current,
+    automationsEnabled: Boolean(input.automationsEnabled),
+    n8nWebhookBase: textOrDefault(input.n8nWebhookBase, current.n8nWebhookBase).replace(/\/+$/, ""),
+    emailEnabled: Boolean(input.emailEnabled),
+    emailCc: input.emailCc?.trim() ?? "",
+    wahaApiUrl: textOrDefault(input.wahaApiUrl, current.wahaApiUrl).replace(/\/+$/, ""),
+    wahaApiKey: input.wahaApiKey.trim() || current.wahaApiKey,
+    wahaSessionName: textOrDefault(input.wahaSessionName, current.wahaSessionName),
+    wahaEnabled: Boolean(input.wahaEnabled),
+    healthHttpMethod: input.healthHttpMethod === "GET" ? "GET" : "POST",
+  };
+  writeTechDeskConfig(next);
+  writeAdminAudit(actor, "tech-desk.webhooks", "tech-desk", CONFIG_KEY, {
+    n8nWebhookBase: next.n8nWebhookBase,
+    emailEnabled: next.emailEnabled,
+    wahaEnabled: next.wahaEnabled,
+    wahaSessionName: next.wahaSessionName,
+  });
   return next;
 }
 
@@ -172,48 +296,132 @@ function readAutomationSnapshot(key: "automation" | "crm-automation"): Automatio
   }
 }
 
-function emailWebhookFromSnapshot(snap: AutomationSnapshot | null) {
-  if (!snap) return { enabled: true, webhook: "" };
-  const enabled = snap.settings?.automationsEnabled !== false;
-  const emailEp = snap.endpoints?.find((endpoint) => endpoint.channel === "email" && endpoint.isEnabled);
-  let webhook = emailEp?.webhookUrl?.trim() || "";
-  if (!webhook && snap.settings?.n8nWebhookBase) {
-    webhook = `${snap.settings.n8nWebhookBase.replace(/\/+$/, "")}/buildesk-email`;
-  }
-  return { enabled, webhook };
+function resolveTechDeskEmail() {
+  const config = getTechDeskAutomation();
+  const enabled = config.automationsEnabled && config.emailEnabled;
+  const webhook = config.n8nWebhookBase
+    ? buildN8nWebhookUrl(config.n8nWebhookBase, N8N_EMAIL_SEGMENT)
+    : "";
+  return { enabled, webhook, base: config.n8nWebhookBase, cc: config.emailCc };
 }
 
-function wahaFromSnapshots() {
-  const erp = readAutomationSnapshot("automation");
-  const crm = readAutomationSnapshot("crm-automation");
-  const pick = (snap: AutomationSnapshot | null) => {
-    if (!snap) return null;
-    if (snap.settings?.automationsEnabled === false) return null;
-    const whatsappEp = snap.endpoints?.find((endpoint) => endpoint.channel === "whatsapp");
-    if (whatsappEp && whatsappEp.isEnabled === false) return null;
-    const waha = { ...DEFAULT_WAHA_CONFIG, ...snap.waha };
-    if (!waha.isEnabled || !waha.apiUrl?.trim() || !waha.sessionName?.trim()) return null;
-    return waha;
+function resolveTechDeskWaha(): WahaConfig | null {
+  const config = getTechDeskAutomation();
+  if (!config.automationsEnabled || !config.wahaEnabled) return null;
+  if (!config.wahaApiUrl.trim() || !config.wahaSessionName.trim()) return null;
+  return {
+    apiUrl: config.wahaApiUrl,
+    apiKey: config.wahaApiKey,
+    sessionName: config.wahaSessionName,
+    isEnabled: true,
   };
-  return pick(erp) ?? pick(crm);
 }
 
 export function getTechDeskChannelStatus(): TechDeskChannelStatus {
   requirePlatformOwner();
-  const email = emailWebhookFromSnapshot(readAutomationSnapshot("automation"));
-  const waha = wahaFromSnapshots();
+  const email = resolveTechDeskEmail();
+  const waha = resolveTechDeskWaha();
+  const config = getTechDeskAutomation();
   return {
     emailReady: email.enabled && Boolean(email.webhook),
     whatsappReady: Boolean(waha),
-    emailHint: !email.enabled
-      ? "ERP automation is turned off."
-      : email.webhook
-        ? "Email uses the ERP n8n webhook."
-        : "Set the ERP email webhook in Automation settings.",
+    emailHint: !config.automationsEnabled
+      ? "Admin automations are turned off."
+      : !config.emailEnabled
+        ? "Email channel is turned off."
+        : email.webhook
+          ? `Email posts to ${N8N_EMAIL_SEGMENT}.`
+          : "Set the n8n webhook base in Webhooks.",
     whatsappHint: waha
       ? `WhatsApp uses WAHA session ${waha.sessionName}.`
-      : "Enable WAHA in ERP or CRM automation settings.",
+      : "Enable WAHA and set the API URL and session in Webhooks.",
+    emailWebhook: email.webhook,
+    healthWebhook: config.n8nWebhookBase
+      ? buildN8nWebhookUrl(config.n8nWebhookBase, N8N_HEALTH_SEGMENT)
+      : "",
   };
+}
+
+export async function checkTechDeskAutomationHealth() {
+  requirePlatformOwner();
+  const config = getTechDeskAutomation();
+  const started = Date.now();
+  let emailOk = false;
+  let emailMessage = "n8n webhook base is missing";
+  if (config.n8nWebhookBase) {
+    try {
+      const url = buildN8nWebhookUrl(config.n8nWebhookBase, N8N_HEALTH_SEGMENT);
+      const res = await fetch(url, {
+        method: config.healthHttpMethod,
+        headers: {
+          Accept: "application/json",
+          ...(config.healthHttpMethod === "POST" ? { "Content-Type": "application/json" } : {}),
+        },
+        body:
+          config.healthHttpMethod === "POST"
+            ? JSON.stringify({ ping: true, source: "buildesk-admin" })
+            : undefined,
+      });
+      emailOk = res.ok;
+      emailMessage = emailOk ? "n8n connection OK" : `HTTP ${res.status}`;
+    } catch (error) {
+      emailMessage = error instanceof Error ? error.message : "Network error";
+    }
+  }
+  const waha = resolveTechDeskWaha();
+  let whatsappOk = false;
+  let whatsappMessage = "WAHA is not configured";
+  if (waha) {
+    try {
+      const res = await fetch(
+        `${waha.apiUrl.replace(/\/+$/, "")}/api/sessions/${encodeURIComponent(waha.sessionName)}`,
+        {
+          method: "GET",
+          headers: { Accept: "application/json", "X-Api-Key": waha.apiKey },
+        },
+      );
+      whatsappOk = res.ok;
+      whatsappMessage = whatsappOk ? "WAHA session OK" : `HTTP ${res.status}`;
+    } catch (error) {
+      whatsappMessage = error instanceof Error ? error.message : "Network error";
+    }
+  }
+  return {
+    email: {
+      ok: emailOk,
+      message: emailMessage,
+      latencyMs: Date.now() - started,
+      webhook: config.n8nWebhookBase
+        ? buildN8nWebhookUrl(config.n8nWebhookBase, N8N_HEALTH_SEGMENT)
+        : "",
+    },
+    whatsapp: {
+      ok: whatsappOk,
+      message: whatsappMessage,
+    },
+  };
+}
+
+export async function testTechDeskChannel(input: {
+  channel: "email" | "whatsapp";
+  to: string;
+}) {
+  requirePlatformOwner();
+  const config = getTechDeskAutomation();
+  if (!config.automationsEnabled) throw new ApiError(400, "Admin automations are turned off");
+  if (input.channel === "email") {
+    const ok = await sendTechDeskEmail(
+      input.to.trim(),
+      "Buildesk admin automation test",
+      "This is a test email from Admin Automation.",
+      "Admin",
+    );
+    if (!ok) throw new ApiError(400, "Test email failed. Check the n8n webhook settings.");
+    return { ok: true as const };
+  }
+  const ok = await sendTechDeskWhatsApp(input.to, "Buildesk admin automation test");
+  if (!ok) throw new ApiError(400, "Test WhatsApp failed. Check WAHA settings and the phone number.");
+  return { ok: true as const };
 }
 
 export function listTechDeskUsers() {
@@ -385,23 +593,30 @@ function recipientEmails(members: User[], extra: string[]) {
 }
 
 async function sendTechDeskEmail(to: string, subject: string, body: string, recipientName: string) {
-  const { enabled, webhook } = emailWebhookFromSnapshot(readAutomationSnapshot("automation"));
-  if (!enabled || !webhook) return false;
+  const email = resolveTechDeskEmail();
+  if (!email.enabled || !email.base) return false;
+  const html = automationMessageToEmailHtml(body);
   try {
-    const res = await fetch(webhook, {
+    const res = await fetch(buildN8nWebhookUrl(email.base, N8N_EMAIL_SEGMENT), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        to,
-        subject,
-        body,
-        recipientName,
-        recipientEmail: to,
-        recipientEmailAddress: to,
-        messageBody: body,
-        emailSubject: subject,
-        trigger: "tech-desk-ticket",
         channel: "email",
+        trigger: "tech-desk-ticket",
+        recipientEmail: to,
+        recipientName,
+        messageBody: html,
+        message: html,
+        messageText: body,
+        messageHtml: html,
+        emailHtml: html,
+        emailBody: html,
+        html,
+        emailSubject: subject,
+        emailCc: email.cc,
+        entityType: "ticket",
+        productScope: "admin",
+        subject,
         delayHours: 0,
         waitAmount: 0,
       }),
@@ -413,7 +628,7 @@ async function sendTechDeskEmail(to: string, subject: string, body: string, reci
 }
 
 async function sendTechDeskWhatsApp(phone: string | undefined, text: string) {
-  const waha = wahaFromSnapshots();
+  const waha = resolveTechDeskWaha();
   const chatId = phoneToWahaChatId(phone);
   if (!waha || !chatId) return false;
   try {
