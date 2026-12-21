@@ -1,20 +1,27 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { ArrowLeft, History, MessageSquareText, Pencil, Trash2 } from "lucide-react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Copy,
+  Mail,
+  MessageSquareText,
+  Pencil,
+  Phone,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { supportPriorityDot, supportStatusPill, supportTypePill } from "@/components/crm/support/crm-support-visual";
 import { PageWrap } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
-import { ConfirmDeleteDialog, EntityFormModal } from "@/components/entity-form-modal";
+import { ConfirmDeleteDialog } from "@/components/entity-form-modal";
 import { DatePickerField } from "@/components/date-picker-field";
 import { DetailPageSkeleton } from "@/components/loading-skeleton";
 import { EntityNotFound } from "@/components/empty-state";
 import { useDetailLoading } from "@/hooks/use-detail-loading";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
+import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
+import { isTechDeskAssignee } from "@/lib/product-scope";
+import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import {
   useTicketStore,
   useCompanyStore,
@@ -24,32 +31,14 @@ import {
   useTicketActivities,
 } from "@/stores";
 import { usePermissions } from "@/hooks/use-permissions";
-import type { TicketStatus } from "@/types";
-import { cn, formatDate } from "@/lib/utils";
+import type { Ticket, TicketPriority, TicketStatus, TicketType } from "@/types";
+import { cn, formatDate, formatDateTime } from "@/lib/utils";
 
 export const Route = createFileRoute("/support/$ticketId")({
   component: TicketDetail,
 });
 
-const ticketSchema = z.object({
-  title: z.string().min(3),
-  description: z.string().optional(),
-  type: z.enum(["Bug", "Feature Request", "Customization", "Enhancement", "Requirement", "Other"]),
-  priority: z.enum(["Critical", "High", "Medium", "Low"]),
-  status: z.enum(TICKET_KANBAN_COLUMNS),
-  companyId: z.string().min(1),
-  projectId: z.string().min(1),
-  developerId: z.string(),
-  assignedUserId: z.string().optional(),
-  actionTaken: z.string().optional(),
-  backendAssigned: z.boolean(),
-  backendAssigneeId: z.string().optional(),
-  backendForwardedAt: z.string().optional(),
-  resolutionStatus: z.enum(["Resolved", "Not Resolved"]),
-  resolutionAt: z.string().optional(),
-  resolutionNotes: z.string().optional(),
-  eta: z.string(),
-});
+const INTERNAL_PREFIX = "[Internal]";
 
 function TicketDetail() {
   const { ticketId } = Route.useParams();
@@ -69,534 +58,674 @@ function TicketDetail() {
   const project = projects.find((p) => p.id === ticket?.projectId);
   const developer = employees.find((e) => e.id === ticket?.developerId);
   const owner = users.find((user) => user.id === ticket?.assignedUserId);
-  const backendAssignee = employees.find((e) => e.id === ticket?.backendAssigneeId);
-
-  const [modalOpen, setModalOpen] = useState(false);
-  const [updateOpen, setUpdateOpen] = useState(false);
-  const [updateRemark, setUpdateRemark] = useState("");
-  const [deleteOpen, setDeleteOpen] = useState(false);
-
-  const form = useForm({
-    resolver: zodResolver(ticketSchema),
-    defaultValues: {
-      title: "",
-      description: "",
-      type: "Bug" as const,
-      priority: "Medium" as const,
-      status: "Open" as const,
-      companyId: "",
-      projectId: "",
-      developerId: "",
-      assignedUserId: "",
-      actionTaken: "",
-      backendAssigned: false,
-      backendAssigneeId: "",
-      backendForwardedAt: "",
-      resolutionStatus: "Not Resolved" as const,
-      resolutionAt: "",
-      resolutionNotes: "",
-      eta: "",
-    },
-  });
-
-  const watchedCompanyId = form.watch("companyId");
   const companyProjects = useMemo(
-    () => projects.filter((p) => p.companyId === watchedCompanyId),
-    [projects, watchedCompanyId],
+    () => projects.filter((row) => row.companyId === ticket?.companyId),
+    [projects, ticket?.companyId],
   );
+  const assignees = useMemo(
+    () => users.filter((user) => isTechDeskAssignee(user) || user.id === ticket?.assignedUserId),
+    [users, ticket?.assignedUserId],
+  );
+
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editingCopy, setEditingCopy] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [descriptionDraft, setDescriptionDraft] = useState("");
+  const [actionEditing, setActionEditing] = useState(false);
+  const [notesEditing, setNotesEditing] = useState(false);
+  const [actionDraft, setActionDraft] = useState("");
+  const [notesDraft, setNotesDraft] = useState("");
+  const [composerTab, setComposerTab] = useState<"reply" | "internal">("reply");
+  const [composerText, setComposerText] = useState("");
+
+  const parsed = useMemo(
+    () => parseTicketDescription(ticket?.description ?? ""),
+    [ticket?.description],
+  );
+  const contact = useMemo(
+    () => resolveTicketContact(parsed, company),
+    [parsed, company],
+  );
+
+  useEffect(() => {
+    setEditingCopy(false);
+    setActionEditing(false);
+    setNotesEditing(false);
+    setComposerText("");
+    setComposerTab("reply");
+  }, [ticketId]);
 
   if (loading) return <DetailPageSkeleton />;
   if (!ticket) return <EntityNotFound entity="Ticket" listPath="/support" listLabel="Support" />;
 
-  function openEdit() {
-    form.reset({
-      title: ticket!.title,
-      description: ticket!.description ?? "",
-      type: ticket!.type,
-      priority: ticket!.priority,
-      status: ticket!.status,
-      companyId: ticket!.companyId,
-      projectId: ticket!.projectId ?? "",
-      developerId: ticket!.developerId,
-      assignedUserId: ticket!.assignedUserId ?? "",
-      actionTaken: ticket!.actionTaken ?? "",
-      backendAssigned: ticket!.backendAssigned,
-      backendAssigneeId: ticket!.backendAssigneeId ?? "",
-      backendForwardedAt: ticket!.backendForwardedAt ?? "",
-      resolutionStatus: ticket!.resolutionStatus,
-      resolutionAt: ticket!.resolutionAt ?? "",
-      resolutionNotes: ticket!.resolutionNotes ?? "",
-      eta: ticket!.eta,
-    });
-    setModalOpen(true);
+  function requireManage() {
+    if (canManageTickets) return true;
+    toast.error("You do not have permission to update tickets");
+    return false;
+  }
+
+  function patchTicket(patch: Partial<Ticket>, message: string) {
+    if (!requireManage()) return;
+    updateTicket(ticket!.id, patch);
+    toast.success(message);
   }
 
   function onStatusChange(status: TicketStatus) {
-    if (!canManageTickets) {
-      toast.error("You do not have permission to update tickets");
-      return;
-    }
+    if (!requireManage()) return;
     if (status === ticket!.status) return;
     updateTicket(ticket!.id, { status });
     toast.success(`Status → ${status}`);
   }
 
-  function onSubmit() {
-    form.handleSubmit((data) => {
-      updateTicket(ticket!.id, { ...data, description: data.description ?? "" });
-      toast.success("Ticket updated");
-      setModalOpen(false);
-    })();
+  function startCopyEdit() {
+    if (!requireManage()) return;
+    setTitleDraft(ticket!.title);
+    setDescriptionDraft(parsed.body);
+    setEditingCopy(true);
+  }
+
+  function saveCopyEdit() {
+    if (!requireManage()) return;
+    const title = titleDraft.trim();
+    if (title.length < 3) {
+      toast.error("Title needs at least 3 characters");
+      return;
+    }
+    updateTicket(ticket!.id, {
+      title,
+      description: rebuildDescription(parsed.header, descriptionDraft),
+    });
+    toast.success("Ticket updated");
+    setEditingCopy(false);
+  }
+
+  function saveActionTaken() {
+    patchTicket({ actionTaken: actionDraft.trim() }, "Action taken saved");
+    setActionEditing(false);
+  }
+
+  function saveResolutionNotes() {
+    patchTicket({ resolutionNotes: notesDraft.trim() }, "Resolution notes saved");
+    setNotesEditing(false);
+  }
+
+  function focusComposer() {
+    composerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => composerRef.current?.focus(), 180);
   }
 
   function saveUpdate() {
-    if (!updateRemark.trim()) {
-      toast.error("Enter an update or discussion note");
+    if (!requireManage()) return;
+    const text = composerText.trim();
+    if (!text) {
+      toast.error(composerTab === "internal" ? "Enter an internal note" : "Enter an update");
       return;
     }
-    updateTicket(ticket!.id, { updateRemark: updateRemark.trim() });
-    toast.success("Ticket update recorded");
-    setUpdateRemark("");
-    setUpdateOpen(false);
+    updateTicket(ticket!.id, {
+      updateRemark: composerTab === "internal" ? `${INTERNAL_PREFIX} ${text}` : text,
+    });
+    toast.success(composerTab === "internal" ? "Internal note added" : "Ticket update recorded");
+    setComposerText("");
   }
 
-  const description = parseTicketDescription(ticket.description ?? "");
+  async function copyValue(label: string, value: string) {
+    const ok = await copyTextToClipboard(value);
+    if (ok) toast.success(`${label} copied`);
+    else toast.error(`Could not copy ${label.toLowerCase()}`);
+  }
+
+  const typeLabel = parsed.category || ticket.type;
 
   return (
     <PageWrap compact flushTop>
-      <div className="support-ticket">
-      <button type="button" className="support-ticket-back" onClick={() => void navigate({ to: "/support" })}>
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Support
-      </button>
-
-      <div className="support-ticket-head">
-        <div>
-          <p className="support-ticket-kicker">{ticket.id}</p>
-          <h1 className="support-ticket-title">{ticket.title}</h1>
-          <div className="support-ticket-pills">
-            <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold", supportTypePill(ticket.type))}>
-              {ticket.type}
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 py-0.5 text-[11px] font-semibold">
-              <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
-              {ticket.priority}
-            </span>
-            <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", supportStatusPill(ticket.status))}>
-              {ticket.status}
-            </span>
-          </div>
-        </div>
-        {canManageTickets ? (
-          <div className="support-ticket-actions">
-            <button type="button" className="support-ticket-btn" onClick={() => setUpdateOpen(true)}>
-              <MessageSquareText className="h-3.5 w-3.5" />
-              Add Update
-            </button>
-            <button type="button" className="support-ticket-btn" onClick={openEdit}>
-              <Pencil className="h-3.5 w-3.5" />
-              Edit
-            </button>
-            <button type="button" className="support-ticket-btn is-danger" onClick={() => setDeleteOpen(true)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="support-ticket-layout">
-        <div className="support-ticket-main">
-          <section className="support-ticket-section">
-            <h2 className="support-ticket-label">Description</h2>
-            {description.kind === "chat" ? (
-              <>
-                <p className="support-ticket-source">Converted from live chat · {description.sessionId}</p>
-                <div className="support-ticket-chat">
-                  {description.messages.map((message, index) => (
-                    <article
-                      key={`${message.speaker}-${index}`}
-                      className={cn("support-ticket-msg", message.speaker !== "Buildesk Assistant" && "is-visitor")}
-                    >
-                      {message.speaker ? <p className="support-ticket-speaker">{message.speaker}</p> : null}
-                      <p>{renderTicketText(message.text)}</p>
-                    </article>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="support-ticket-prose">
-                {ticket.description?.trim() ? renderTicketText(ticket.description) : "No description provided."}
-              </p>
-            )}
-            {ticket.sourceDesignTicketId ? (
-              <p className="mt-3">
-                <Link
-                  to="/tickets/$ticketId"
-                  params={{ ticketId: ticket.sourceDesignTicketId }}
-                  className="support-ticket-link"
-                >
-                  Open linked Ticket Tracking item
-                </Link>
-              </p>
-            ) : null}
-          </section>
-
-          <section className="support-ticket-section">
-            <div className="support-ticket-work">
-              <div>
-                <h2 className="support-ticket-label">Status</h2>
-                <select
-                  value={ticket.status}
-                  disabled={!canManageTickets}
-                  onChange={(e) => onStatusChange(e.target.value as TicketStatus)}
-                  className={cn("support-ticket-status", supportStatusPill(ticket.status))}
-                >
-                  {TICKET_KANBAN_COLUMNS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="support-ticket-notes">
-                <div>
-                  <h2 className="support-ticket-label">Action taken</h2>
-                  <p className={cn("support-ticket-value", !ticket.actionTaken?.trim() && "is-empty")}>
-                    {ticket.actionTaken?.trim() || "No action recorded yet."}
-                  </p>
-                </div>
-                <div>
-                  <h2 className="support-ticket-label">Resolution notes</h2>
-                  <p className={cn("support-ticket-value", !ticket.resolutionNotes?.trim() && "is-empty")}>
-                    {ticket.resolutionNotes?.trim() || "No resolution notes yet."}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="support-ticket-section">
-            <h2 className="support-ticket-label">
-              <History className="mr-1 inline h-3.5 w-3.5" />
-              Activity
-            </h2>
-            {ticketActivities.length === 0 ? (
-              <p className="support-ticket-value is-empty">No tracked updates yet.</p>
-            ) : (
-              <ol className="support-ticket-activity">
-                {ticketActivities
-                  .slice()
-                  .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-                  .map((activity) => (
-                    <li key={activity.id} className="support-ticket-event">
-                      <span className="support-ticket-dot" aria-hidden />
-                      <div>
-                        <strong>{activity.eventType.replaceAll("_", " ")}</strong>
-                        {activity.remark ? <p>{activity.remark}</p> : null}
-                        <span>
-                          {activity.actorName} · {formatDate(activity.createdAt)}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-              </ol>
-            )}
-          </section>
+      <div className="support-ticket space-y-3 pb-4">
+        <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-slate-500">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 hover:text-[#009bff]"
+            onClick={() => void navigate({ to: "/support" })}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Support
+          </button>
+          <span className="text-slate-300 dark:text-slate-600">/</span>
+          <span className="tabular-nums text-slate-700 dark:text-slate-200">{ticket.id}</span>
+          <button
+            type="button"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+            aria-label="Copy ticket ID"
+            onClick={() => void copyValue("Ticket ID", ticket.id)}
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        <aside className="support-ticket-side">
-          <h2 className="support-ticket-label">Details</h2>
-          <dl className="support-ticket-meta">
-            <div>
-              <dt>Company</dt>
-              <dd>
-                {company ? (
-                  <Link to="/companies/$companyId" params={{ companyId: company.id }} className="support-ticket-link">
-                    {company.name}
-                  </Link>
-                ) : (
-                  "—"
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Project</dt>
-              <dd>
-                {project ? (
-                  <Link
-                    to="/projects/$projectId"
-                    params={{ projectId: project.id }}
-                    search={{ tab: "onboarding" }}
-                    className="support-ticket-link"
-                  >
-                    {project.name}
-                  </Link>
-                ) : (
-                  "—"
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Developer</dt>
-              <dd>{developer?.name ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>Internal owner</dt>
-              <dd>{owner?.name ?? "Unassigned"}</dd>
-            </div>
-            <div>
-              <dt>Backend assigned</dt>
-              <dd>{ticket.backendAssigned ? "Yes" : "No"}</dd>
-            </div>
-            <div>
-              <dt>Backend assignee</dt>
-              <dd>{backendAssignee?.name ?? "—"}</dd>
-            </div>
-            <div>
-              <dt>Forwarded to backend</dt>
-              <dd>{ticket.backendForwardedAt ? formatDate(ticket.backendForwardedAt) : "—"}</dd>
-            </div>
-            <div>
-              <dt>Raised on</dt>
-              <dd>{formatDate(ticket.raisedOn)}</dd>
-            </div>
-            <div>
-              <dt>ETA</dt>
-              <dd>{ticket.eta ? formatDate(ticket.eta) : "—"}</dd>
-            </div>
-            <div>
-              <dt>ETA revised</dt>
-              <dd>{ticket.etaRevisedAt ? formatDate(ticket.etaRevisedAt) : "—"}</dd>
-            </div>
-            <div>
-              <dt>Resolution status</dt>
-              <dd>{ticket.resolutionStatus}</dd>
-            </div>
-            <div>
-              <dt>Resolution date</dt>
-              <dd>{ticket.resolutionAt ? formatDate(ticket.resolutionAt) : "—"}</dd>
-            </div>
-            <div>
-              <dt>Updated</dt>
-              <dd>{formatDate(ticket.updatedAt)}</dd>
-            </div>
-          </dl>
-        </aside>
-      </div>
-      </div>
-
-      <EntityFormModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        title="Edit Ticket"
-        onSubmit={onSubmit}
-      >
-        <div className="grid gap-3">
-          <input
-            {...form.register("title")}
-            placeholder="Title"
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          />
-          <textarea
-            {...form.register("description")}
-            placeholder="Description"
-            rows={4}
-            className="rounded-md border border-input bg-card px-3 py-2 text-sm"
-          />
-          <select
-            {...form.register("type")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            {["Bug", "Feature Request", "Customization", "Enhancement", "Requirement", "Other"].map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <select
-            {...form.register("priority")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            {["Critical", "High", "Medium", "Low"].map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-          <select
-            {...form.register("status")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            {TICKET_KANBAN_COLUMNS.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <select
-            {...form.register("companyId")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-            onChange={(e) => {
-              const companyId = e.target.value;
-              form.setValue("companyId", companyId);
-              const nextProject = projects.find((p) => p.companyId === companyId)?.id ?? "";
-              form.setValue("projectId", nextProject);
-            }}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <select
-            {...form.register("projectId")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            {companyProjects.length === 0 ? (
-              <option value="">No projects for this company</option>
-            ) : (
-              companyProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))
-            )}
-          </select>
-          <select
-            {...form.register("developerId")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            {employees.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
-          </select>
-          <select
-            {...form.register("assignedUserId")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            <option value="">Unassigned internal owner</option>
-            {users
-              .filter((user) => user.techDesk || user.id === form.watch("assignedUserId"))
-              .map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name}
-              </option>
-            ))}
-          </select>
-          <textarea
-            {...form.register("actionTaken")}
-            placeholder="Action taken"
-            rows={3}
-            className="rounded-md border border-input bg-card px-3 py-2 text-sm"
-          />
-          <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-            <input type="checkbox" {...form.register("backendAssigned")} />
-            Forwarded / assigned to Backend
-          </label>
-          {form.watch("backendAssigned") ? (
-            <>
-              <select
-                {...form.register("backendAssigneeId")}
-                className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-              >
-                <option value="">Select Backend assignee</option>
-                {employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.name}
-                  </option>
-                ))}
-              </select>
-              <label className="space-y-1 text-xs text-muted-foreground">
-                Forwarded date & time
-                <input
-                  type="datetime-local"
-                  {...form.register("backendForwardedAt")}
-                  className="mt-1 h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground"
-                />
-              </label>
-            </>
-          ) : null}
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">ETA</label>
-            <DatePickerField
-              modal
-              value={form.watch("eta")}
-              onChange={(value) => form.setValue("eta", value, { shouldDirty: true, shouldValidate: true })}
-              placeholder="Pick ETA"
-              yearsBack={1}
-              yearsForward={3}
-            />
-          </div>
-          {ticket.etaRevisedAt ? (
-            <p className="text-xs text-muted-foreground">
-              Latest ETA revision: {formatDate(ticket.etaRevisedAt)}
-            </p>
-          ) : null}
-          <select
-            {...form.register("resolutionStatus")}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
-          >
-            <option value="Not Resolved">Not Resolved</option>
-            <option value="Resolved">Resolved</option>
-          </select>
-          {form.watch("resolutionStatus") === "Resolved" ? (
-            <label className="space-y-1 text-xs text-muted-foreground">
-              Resolution date & time
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            {editingCopy ? (
               <input
-                type="datetime-local"
-                {...form.register("resolutionAt")}
-                className="mt-1 h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground"
+                value={titleDraft}
+                onChange={(event) => setTitleDraft(event.target.value)}
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-[22px] font-bold tracking-tight dark:border-slate-800 dark:bg-[#0E1C33]"
               />
-            </label>
-          ) : null}
-          <textarea
-            {...form.register("resolutionNotes")}
-            placeholder="Resolution notes / comments"
-            rows={3}
-            className="rounded-md border border-input bg-card px-3 py-2 text-sm"
-          />
-        </div>
-      </EntityFormModal>
-
-      <EntityFormModal
-        open={updateOpen}
-        onOpenChange={setUpdateOpen}
-        title="Add Ticket Update"
-        submitLabel="Record Update"
-        onSubmit={saveUpdate}
-      >
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            {["Follow-up taken", "Customer contacted", "Backend discussion completed"].map(
-              (preset) => (
-                <Button
-                  key={preset}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setUpdateRemark(preset)}
-                >
-                  {preset}
-                </Button>
-              ),
+            ) : (
+              <h1 className="text-[22px] font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-50">
+                {ticket.title}
+              </h1>
             )}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold", supportTypePill(ticket.type))}>
+                {typeLabel}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold dark:border-slate-800 dark:bg-[#0E1C33]">
+                <span className={cn("h-2 w-2 rounded-full", supportPriorityDot(ticket.priority))} />
+                {ticket.priority}
+              </span>
+              <span className={cn("inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold", supportStatusPill(ticket.status))}>
+                {ticket.status}
+              </span>
+            </div>
           </div>
-          <textarea
-            value={updateRemark}
-            onChange={(e) => setUpdateRemark(e.target.value)}
-            rows={5}
-            placeholder="Record action, communication, customer discussion, or follow-up notes…"
-            className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
-          />
-          <p className="text-xs text-muted-foreground">
-            Updates are stored in the immutable ticket activity log for audit and reporting.
-          </p>
+          {canManageTickets ? (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#009bff] px-3 text-[12px] font-semibold text-white hover:bg-[#0086de]"
+                onClick={focusComposer}
+              >
+                <MessageSquareText className="h-3.5 w-3.5" />
+                Add Update
+              </button>
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#0E1C33]"
+                onClick={() => (editingCopy ? setEditingCopy(false) : startCopyEdit())}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {editingCopy ? "Cancel" : "Edit"}
+              </button>
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[12px] font-semibold text-rose-600 dark:border-slate-800 dark:bg-[#0E1C33]"
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
+            </div>
+          ) : null}
         </div>
-      </EntityFormModal>
+
+        <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(300px,3fr)]">
+          <div className="grid min-w-0 gap-3">
+            <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0E1C33]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h2 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Description</h2>
+                {canManageTickets ? (
+                  editingCopy ? (
+                    <div className="flex gap-1.5">
+                      <button type="button" className="text-[12px] font-semibold text-slate-500" onClick={() => setEditingCopy(false)}>
+                        Cancel
+                      </button>
+                      <button type="button" className="text-[12px] font-semibold text-[#009bff]" onClick={saveCopyEdit}>
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="text-[12px] font-semibold text-[#009bff]" onClick={startCopyEdit}>
+                      Edit
+                    </button>
+                  )
+                ) : null}
+              </div>
+              {parsed.kind === "chat" ? (
+                <>
+                  <p className="mb-2 text-[12px] text-slate-500">Converted from live chat · {parsed.sessionId}</p>
+                  <div className="grid gap-2.5">
+                    {parsed.messages.map((message, index) => (
+                      <article
+                        key={`${message.speaker}-${index}`}
+                        className={cn(message.speaker !== "Buildesk Assistant" && "ml-4")}
+                      >
+                        {message.speaker ? (
+                          <p className="mb-0.5 text-[11px] font-bold text-slate-500">{message.speaker}</p>
+                        ) : null}
+                        <p className="whitespace-pre-wrap text-[14px] leading-6 text-slate-800 dark:text-slate-100">
+                          {renderTicketText(message.text)}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                </>
+              ) : editingCopy ? (
+                <textarea
+                  value={descriptionDraft}
+                  onChange={(event) => setDescriptionDraft(event.target.value)}
+                  rows={Math.min(16, Math.max(4, descriptionDraft.split("\n").length + 1))}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[14px] leading-6 dark:border-slate-800 dark:bg-[#08101e]"
+                />
+              ) : (
+                <p className="whitespace-pre-wrap text-[14px] leading-6 text-slate-800 dark:text-slate-100">
+                  {parsed.body.trim() ? renderTicketText(parsed.body) : "No description provided."}
+                </p>
+              )}
+              {ticket.sourceDesignTicketId || parsed.clonedFrom ? (
+                <div className="mt-3">
+                  {ticket.sourceDesignTicketId ? (
+                    <Link
+                      to="/tickets/$ticketId"
+                      params={{ ticketId: ticket.sourceDesignTicketId }}
+                      className="inline-flex rounded-full border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-[#009bff] dark:border-slate-800"
+                    >
+                      {parsed.clonedFrom
+                        ? `Cloned from ${parsed.clonedFrom}`
+                        : "Open linked Ticket Tracking item"}
+                    </Link>
+                  ) : (
+                    <span className="inline-flex rounded-full border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-500 dark:border-slate-800">
+                      Cloned from {parsed.clonedFrom}
+                    </span>
+                  )}
+                </div>
+              ) : null}
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0E1C33]">
+              <h2 className="mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Resolution & action
+              </h2>
+              <InlineNoteField
+                label="Action taken"
+                value={ticket.actionTaken}
+                empty="No action recorded yet."
+                editing={actionEditing}
+                draft={actionDraft}
+                canEdit={canManageTickets}
+                onStart={() => {
+                  setActionDraft(ticket.actionTaken ?? "");
+                  setActionEditing(true);
+                }}
+                onDraft={setActionDraft}
+                onCancel={() => setActionEditing(false)}
+                onSave={saveActionTaken}
+              />
+              <div className="my-3 border-t border-slate-200 dark:border-slate-800" />
+              <InlineNoteField
+                label="Resolution notes"
+                value={ticket.resolutionNotes}
+                empty="No resolution notes yet."
+                editing={notesEditing}
+                draft={notesDraft}
+                canEdit={canManageTickets}
+                onStart={() => {
+                  setNotesDraft(ticket.resolutionNotes ?? "");
+                  setNotesEditing(true);
+                }}
+                onDraft={setNotesDraft}
+                onCancel={() => setNotesEditing(false)}
+                onSave={saveResolutionNotes}
+              />
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0E1C33]">
+              <h2 className="mb-3 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Activity & updates
+              </h2>
+              {canManageTickets ? (
+                <div
+                  className={cn(
+                    "mb-3 rounded-xl border p-2.5",
+                    composerTab === "internal"
+                      ? "border-amber-200 bg-amber-50/80 dark:border-amber-900/60 dark:bg-amber-950/30"
+                      : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-[#08101e]",
+                  )}
+                >
+                  <div className="mb-2 flex gap-1">
+                    {(
+                      [
+                        ["reply", "Reply / Update"],
+                        ["internal", "Internal Note"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setComposerTab(id)}
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 text-[12px] font-semibold",
+                          composerTab === id
+                            ? "bg-white text-slate-900 shadow-sm dark:bg-[#0E1C33] dark:text-slate-50"
+                            : "text-slate-500",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    ref={composerRef}
+                    value={composerText}
+                    onChange={(event) => setComposerText(event.target.value)}
+                    rows={3}
+                    placeholder={
+                      composerTab === "internal"
+                        ? "Visible to the tech team only…"
+                        : "Record action, communication, customer discussion, or follow-up notes…"
+                    }
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] dark:border-slate-800 dark:bg-[#0E1C33]"
+                  />
+                  <div className="mt-2 flex justify-end">
+                    <button
+                      type="button"
+                      className="inline-flex h-8 items-center rounded-xl bg-[#009bff] px-3 text-[12px] font-semibold text-white"
+                      onClick={saveUpdate}
+                    >
+                      {composerTab === "internal" ? "Add note" : "Post update"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {ticketActivities.length === 0 ? (
+                <p className="text-[13px] text-slate-500">No tracked updates yet.</p>
+              ) : (
+                <ol className="relative grid gap-0 border-l border-slate-200 pl-4 dark:border-slate-800">
+                  {ticketActivities
+                    .slice()
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .map((activity) => {
+                      const internal = Boolean(activity.remark?.startsWith(INTERNAL_PREFIX));
+                      const remark = internal
+                        ? activity.remark!.slice(INTERNAL_PREFIX.length).trim()
+                        : activity.remark;
+                      return (
+                        <li key={activity.id} className="relative pb-3 last:pb-0">
+                          <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-[#009bff]" />
+                          <div className="flex items-start gap-2">
+                            <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-200">
+                              {initials(activity.actorName)}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <strong className="text-[13px] font-semibold">{activity.actorName}</strong>
+                                <span
+                                  className={cn(
+                                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold capitalize",
+                                    internal
+                                      ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                                      : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300",
+                                  )}
+                                >
+                                  {internal ? "Internal note" : activity.eventType.replaceAll("_", " ")}
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  {formatDateTime(activity.createdAt) || formatDate(activity.createdAt)}
+                                </span>
+                              </div>
+                              {remark ? (
+                                <p className="mt-1 whitespace-pre-wrap text-[13px] leading-5 text-slate-700 dark:text-slate-200">
+                                  {remark}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                </ol>
+              )}
+            </section>
+          </div>
+
+          <aside className="grid gap-3 lg:sticky lg:top-3">
+            <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0E1C33]">
+              <h2 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Details & assignment
+              </h2>
+              <dl className="grid">
+                <MetaRow label="Status">
+                  <select
+                    value={ticket.status}
+                    disabled={!canManageTickets}
+                    onChange={(event) => onStatusChange(event.target.value as TicketStatus)}
+                    className={cn(
+                      "h-8 w-full rounded-full border px-2 text-[12px] font-semibold",
+                      supportStatusPill(ticket.status),
+                    )}
+                  >
+                    {TICKET_KANBAN_COLUMNS.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </MetaRow>
+                <MetaRow label="Priority">
+                  <div className="flex items-center gap-2">
+                    <span className={cn("h-2 w-2 shrink-0 rounded-full", supportPriorityDot(ticket.priority))} />
+                    <select
+                      value={ticket.priority}
+                      disabled={!canManageTickets}
+                      onChange={(event) =>
+                        patchTicket({ priority: event.target.value as TicketPriority }, "Priority updated")
+                      }
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                    >
+                      {SUPPORT_PRIORITIES.map((priority) => (
+                        <option key={priority} value={priority}>
+                          {priority}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </MetaRow>
+                <MetaRow label="Type">
+                  <select
+                    value={ticket.type}
+                    disabled={!canManageTickets}
+                    onChange={(event) =>
+                      patchTicket({ type: event.target.value as TicketType }, "Type updated")
+                    }
+                    className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                  >
+                    {SUPPORT_TYPES.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </MetaRow>
+                <MetaRow label="Assigned executive">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#009bff]/10 text-[10px] font-bold text-[#009bff]">
+                      {initials(owner?.name ?? "—")}
+                    </span>
+                    <select
+                      value={ticket.assignedUserId ?? ""}
+                      disabled={!canManageTickets}
+                      onChange={(event) =>
+                        patchTicket(
+                          { assignedUserId: event.target.value || undefined },
+                          event.target.value ? "Assignee updated" : "Ticket unassigned",
+                        )
+                      }
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                    >
+                      <option value="">Unassigned</option>
+                      {assignees.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </MetaRow>
+                <MetaRow label="Company">
+                  {canManageTickets ? (
+                    <select
+                      value={ticket.companyId}
+                      onChange={(event) => {
+                        const companyId = event.target.value;
+                        const nextProject = projects.find((row) => row.companyId === companyId)?.id ?? "";
+                        patchTicket({ companyId, projectId: nextProject }, "Company updated");
+                      }}
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                    >
+                      {companies.map((row) => (
+                        <option key={row.id} value={row.id}>
+                          {row.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : company ? (
+                    <Link to="/companies/$companyId" params={{ companyId: company.id }} className="font-semibold text-[#009bff]">
+                      {company.name}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                  {company ? (
+                    <Link
+                      to="/companies/$companyId"
+                      params={{ companyId: company.id }}
+                      className="mt-1 inline-block text-[11px] font-semibold text-[#009bff]"
+                    >
+                      Open company
+                    </Link>
+                  ) : null}
+                </MetaRow>
+                <MetaRow label="Project">
+                  {canManageTickets ? (
+                    <select
+                      value={ticket.projectId ?? ""}
+                      onChange={(event) => patchTicket({ projectId: event.target.value }, "Project updated")}
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                    >
+                      {companyProjects.length === 0 ? (
+                        <option value="">No projects for this company</option>
+                      ) : (
+                        companyProjects.map((row) => (
+                          <option key={row.id} value={row.id}>
+                            {row.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  ) : project ? (
+                    <Link
+                      to="/projects/$projectId"
+                      params={{ projectId: project.id }}
+                      search={{ tab: "onboarding" }}
+                      className="font-semibold text-[#009bff]"
+                    >
+                      {project.name}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                  {project ? (
+                    <Link
+                      to="/projects/$projectId"
+                      params={{ projectId: project.id }}
+                      search={{ tab: "onboarding" }}
+                      className="mt-1 inline-block text-[11px] font-semibold text-[#009bff]"
+                    >
+                      Open project
+                    </Link>
+                  ) : null}
+                </MetaRow>
+                <MetaRow label="Developer">
+                  {canManageTickets ? (
+                    <select
+                      value={ticket.developerId ?? ""}
+                      onChange={(event) =>
+                        patchTicket({ developerId: event.target.value }, "Developer updated")
+                      }
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                    >
+                      <option value="">—</option>
+                      {employees.map((employee) => (
+                        <option key={employee.id} value={employee.id}>
+                          {employee.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    developer?.name ?? "—"
+                  )}
+                </MetaRow>
+                <MetaRow label="ETA">
+                  {canManageTickets ? (
+                    <DatePickerField
+                      compact
+                      value={ticket.eta ?? ""}
+                      onChange={(value) => patchTicket({ eta: value }, "ETA updated")}
+                      placeholder="Pick ETA"
+                      yearsBack={1}
+                      yearsForward={3}
+                    />
+                  ) : (
+                    ticket.eta ? formatDate(ticket.eta) : "—"
+                  )}
+                </MetaRow>
+                <MetaRow label="ETA revised">
+                  {ticket.etaRevisedAt ? formatDate(ticket.etaRevisedAt) : "—"}
+                </MetaRow>
+                <MetaRow label="Resolution status">
+                  <select
+                    value={ticket.resolutionStatus}
+                    disabled={!canManageTickets}
+                    onChange={(event) =>
+                      patchTicket(
+                        { resolutionStatus: event.target.value as Ticket["resolutionStatus"] },
+                        "Resolution status updated",
+                      )
+                    }
+                    className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
+                  >
+                    <option value="Not Resolved">Not Resolved</option>
+                    <option value="Resolved">Resolved</option>
+                  </select>
+                </MetaRow>
+                <MetaRow label="Resolution date">
+                  {ticket.resolutionAt ? formatDateTime(ticket.resolutionAt) || formatDate(ticket.resolutionAt) : "—"}
+                </MetaRow>
+              </dl>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#0E1C33]">
+              <h2 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Client contact
+              </h2>
+              <p className="text-[13px] font-semibold">{contact.name || "—"}</p>
+              <ContactLine
+                icon={Phone}
+                value={contact.phone}
+                href={contact.phone ? `tel:${contact.phone.replace(/\s+/g, "")}` : undefined}
+                onCopy={contact.phone ? () => void copyValue("Phone", contact.phone!) : undefined}
+              />
+              <ContactLine
+                icon={Mail}
+                value={contact.email}
+                href={contact.email ? `mailto:${contact.email}` : undefined}
+                onCopy={contact.email ? () => void copyValue("Email", contact.email!) : undefined}
+              />
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-800 dark:bg-[#0E1C33]">
+              <div className="flex flex-wrap justify-between gap-2 text-[12px]">
+                <span className="text-slate-500">
+                  Raised on <strong className="font-semibold text-slate-800 dark:text-slate-100">{formatDate(ticket.raisedOn)}</strong>
+                </span>
+                <span className="text-slate-500">
+                  Last updated <strong className="font-semibold text-slate-800 dark:text-slate-100">{formatDate(ticket.updatedAt)}</strong>
+                </span>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </div>
 
       <ConfirmDeleteDialog
         open={deleteOpen}
@@ -613,25 +742,247 @@ function TicketDetail() {
   );
 }
 
-function parseTicketDescription(description: string) {
-  const trimmed = description.trim();
-  const match = /^Converted from live chat session ([^\n]+)\n+([\s\S]*)$/.exec(trimmed);
-  if (!match) return { kind: "plain" as const, text: trimmed };
+function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="border-t border-slate-200 py-2 first:border-t-0 first:pt-0 last:pb-0 dark:border-slate-800">
+      <dt className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</dt>
+      <dd className="mt-1 text-[13px] font-semibold text-slate-800 dark:text-slate-100">{children}</dd>
+    </div>
+  );
+}
 
-  const messages: { speaker: string; text: string }[] = [];
-  for (const line of match[2].split("\n")) {
-    const row = /^\[([^\]]+)\]\s?(.*)$/.exec(line);
-    if (row) {
-      messages.push({ speaker: row[1], text: row[2] });
-      continue;
+function InlineNoteField({
+  label,
+  value,
+  empty,
+  editing,
+  draft,
+  canEdit,
+  onStart,
+  onDraft,
+  onCancel,
+  onSave,
+}: {
+  label: string;
+  value?: string;
+  empty: string;
+  editing: boolean;
+  draft: string;
+  canEdit: boolean;
+  onStart: () => void;
+  onDraft: (value: string) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="text-[12px] font-semibold text-slate-600 dark:text-slate-300">{label}</h3>
+        {canEdit && !editing ? (
+          <button type="button" className="text-[12px] font-semibold text-[#009bff]" onClick={onStart}>
+            Edit
+          </button>
+        ) : null}
+      </div>
+      {editing ? (
+        <div className="grid gap-2">
+          <textarea
+            value={draft}
+            onChange={(event) => onDraft(event.target.value)}
+            rows={3}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] dark:border-slate-800 dark:bg-[#08101e]"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" className="text-[12px] font-semibold text-slate-500" onClick={onCancel}>
+              Cancel
+            </button>
+            <button type="button" className="text-[12px] font-semibold text-[#009bff]" onClick={onSave}>
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={!canEdit}
+          onClick={onStart}
+          className={cn(
+            "w-full rounded-lg text-left text-[13px] leading-5",
+            value?.trim() ? "text-slate-800 dark:text-slate-100" : "text-slate-400",
+            canEdit && "hover:bg-slate-50 dark:hover:bg-white/5",
+          )}
+        >
+          {value?.trim() || empty}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ContactLine({
+  icon: Icon,
+  value,
+  href,
+  onCopy,
+}: {
+  icon: typeof Phone;
+  value?: string;
+  href?: string;
+  onCopy?: () => void;
+}) {
+  return (
+    <div className="mt-2 flex items-center gap-2 text-[13px]">
+      <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+      {value && href ? (
+        <a href={href} className="min-w-0 flex-1 truncate font-medium text-[#009bff]">
+          {value}
+        </a>
+      ) : (
+        <span className="min-w-0 flex-1 text-slate-400">—</span>
+      )}
+      {onCopy ? (
+        <button
+          type="button"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10"
+          aria-label="Copy"
+          onClick={onCopy}
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0 || name === "—") return "—";
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+type ParsedDescription = {
+  kind: "plain" | "chat";
+  sessionId?: string;
+  messages: { speaker: string; text: string }[];
+  header: string;
+  body: string;
+  clonedFrom?: string;
+  category?: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+};
+
+function parseTicketDescription(description: string): ParsedDescription {
+  const trimmed = description.trim();
+  const chat = /^Converted from live chat session ([^\n]+)\n+([\s\S]*)$/.exec(trimmed);
+  if (chat) {
+    const messages: { speaker: string; text: string }[] = [];
+    for (const line of chat[2].split("\n")) {
+      const row = /^\[([^\]]+)\]\s?(.*)$/.exec(line);
+      if (row) {
+        messages.push({ speaker: row[1], text: row[2] });
+        continue;
+      }
+      if (messages.length === 0) {
+        if (line.trim()) messages.push({ speaker: "", text: line });
+        continue;
+      }
+      messages[messages.length - 1].text += `${messages[messages.length - 1].text ? "\n" : ""}${line}`;
     }
-    if (messages.length === 0) {
-      if (line.trim()) messages.push({ speaker: "", text: line });
-      continue;
-    }
-    messages[messages.length - 1].text += `${messages[messages.length - 1].text ? "\n" : ""}${line}`;
+    return { kind: "chat", sessionId: chat[1], messages, header: "", body: trimmed };
   }
-  return { kind: "chat" as const, sessionId: match[1], messages };
+
+  const headerLines: string[] = [];
+  const bodyLines: string[] = [];
+  let clonedFrom: string | undefined;
+  let category: string | undefined;
+  let contactName: string | undefined;
+  let phone: string | undefined;
+  let email: string | undefined;
+  let inHeader = true;
+
+  for (const line of trimmed.split("\n")) {
+    const text = line.trim();
+    if (inHeader) {
+      const clone = /^Cloned from Ticket Tracking\s+(\S+)/i.exec(text);
+      if (clone) {
+        clonedFrom = clone[1];
+        headerLines.push(line);
+        continue;
+      }
+      const raised = /^Raised by:\s*(.+?)(?:\s*\(([^)]+)\))?$/i.exec(text);
+      if (raised) {
+        contactName = raised[1].trim();
+        headerLines.push(line);
+        continue;
+      }
+      const categoryLine = /^Category:\s*(.+)$/i.exec(text);
+      if (categoryLine) {
+        category = categoryLine[1].trim();
+        headerLines.push(line);
+        continue;
+      }
+      const nameLine = /^(?:Contact(?: name)?|Name|POC)\s*:\s*(.+)$/i.exec(text);
+      if (nameLine) {
+        contactName = nameLine[1].trim();
+        headerLines.push(line);
+        continue;
+      }
+      const phoneLine = /^(?:Phone|Mobile|Contact number)\s*:\s*(.+)$/i.exec(text);
+      if (phoneLine) {
+        phone = phoneLine[1].trim();
+        headerLines.push(line);
+        continue;
+      }
+      const emailLine = /^(?:Email|E-mail)\s*:\s*(.+)$/i.exec(text);
+      if (emailLine) {
+        email = emailLine[1].trim();
+        headerLines.push(line);
+        continue;
+      }
+      if (!text) {
+        headerLines.push(line);
+        continue;
+      }
+      inHeader = false;
+    }
+    bodyLines.push(line);
+  }
+
+  const header = headerLines.join("\n").trim();
+  const body = bodyLines.join("\n").trim();
+  return {
+    kind: "plain",
+    messages: [],
+    header,
+    body: header ? body : body || trimmed,
+    clonedFrom,
+    category,
+    contactName,
+    phone,
+    email,
+  };
+}
+
+function resolveTicketContact(
+  parsed: ParsedDescription,
+  company?: { contact: string; phone: string; email: string; pocName: string; pocMobile: string; pocEmail?: string },
+) {
+  return {
+    name: parsed.contactName || company?.pocName || company?.contact || "",
+    phone: parsed.phone || company?.pocMobile || company?.phone || "",
+    email: parsed.email || company?.pocEmail || company?.email || "",
+  };
+}
+
+function rebuildDescription(header: string, body: string) {
+  const nextBody = body.trim();
+  if (!header.trim()) return nextBody;
+  return `${header.trim()}\n\n${nextBody}`.trim();
 }
 
 function renderTicketText(text: string) {

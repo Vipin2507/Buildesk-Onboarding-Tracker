@@ -249,7 +249,7 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
     );
     const updated = get().getById(id);
     if (updated) {
-      if (updateRemark?.trim()) {
+      if (updateRemark?.trim() && !updateRemark.trim().startsWith("[Internal]")) {
         dispatchTicketAutomation("ticket-reply-from-team", updated, {
           replyMessage: updateRemark.trim(),
         });
