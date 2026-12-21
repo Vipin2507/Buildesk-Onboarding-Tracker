@@ -46,7 +46,8 @@ export function SettingsPage() {
           <div>
             <h1 className="text-[26px] font-semibold leading-none tracking-tight">Admin settings</h1>
             <p className="mt-1.5 max-w-2xl text-[13px] text-slate-500">
-              Monitoring, logins, the tech desk, and read-only payment API keys for analysis.
+              Monitoring, logins, the tech desk, and read-only payment API keys for analysis. Assignment
+              mail and WhatsApp rules are on the Automation page.
             </p>
           </div>
         </div>

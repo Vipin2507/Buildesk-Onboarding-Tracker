@@ -39,6 +39,7 @@ import {
 } from "@/server/lib/command-center";
 import {
   getTechDeskAutomation,
+  getTechDeskChannelStatus,
   listTechDeskUsers,
   removeTechDeskUser,
   saveTechDeskAutomation,
@@ -331,6 +332,10 @@ export const adminTechDeskAutomation = createServerFn({ method: "GET" }).handler
   guard(() => (requirePlatformOwner(), getTechDeskAutomation())),
 );
 
+export const adminTechDeskChannelStatus = createServerFn({ method: "GET" }).handler(async () =>
+  guard(() => getTechDeskChannelStatus()),
+);
+
 const techDeskUserInput = z.object({
   id: z.string().optional(),
   name: z.string().min(2),
@@ -369,7 +374,11 @@ export const adminSaveTechDeskAutomation = createServerFn({ method: "POST" })
         emailOnAssign: z.boolean(),
         emailOnUpdate: z.boolean(),
         emailOnClose: z.boolean(),
+        whatsappOnAssign: z.boolean().optional(),
         extraEmails: z.array(z.string()),
+        assignEmailSubject: z.string().optional(),
+        assignEmailBody: z.string().optional(),
+        assignWhatsappBody: z.string().optional(),
       })
       .parse(data),
   )

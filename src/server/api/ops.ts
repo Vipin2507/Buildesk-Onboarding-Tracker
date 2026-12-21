@@ -215,6 +215,9 @@ export const createTicket = createServerFn({ method: "POST" })
       db.select().from(t.tickets).where(eq(t.tickets.id, id)).get()! as Record<string, unknown>,
     );
     void notifyTechDeskTicket({ ticket: saved, event: "created", actorUserId: user.id });
+    if (saved.assignedUserId) {
+      void notifyTechDeskTicket({ ticket: saved, event: "assigned", actorUserId: user.id });
+    }
     return saved;
   });
 

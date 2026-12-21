@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -215,6 +216,11 @@ export function TechTeamPanel() {
         <h2 className="text-sm font-semibold">Ticket email automation</h2>
         <p className="mt-1 text-[13px] text-slate-500">
           Emails go to each active tech profile’s support email, or the login email when support email is blank.
+          Assignment mail and WhatsApp rules live on the{" "}
+          <Link to="/admin/automation" className="font-medium text-[#009bff] hover:underline">
+            Automation
+          </Link>{" "}
+          page.
         </p>
         {automation ? (
           <div className="mt-3 grid gap-2">

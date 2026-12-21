@@ -23,6 +23,7 @@ import {
   FileBarChart,
   LifeBuoy,
   Radio,
+  Bolt,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -59,6 +60,7 @@ const NAV = [
   { to: "/admin/erp", label: "ERP Monitoring", icon: Building2 },
   { to: "/admin/crm", label: "CRM Monitoring", icon: Briefcase },
   { to: "/admin/support", label: "Tech Support", icon: LifeBuoy },
+  { to: "/admin/automation", label: "Automation", icon: Bolt },
   { to: "/admin/security", label: "Security Center", icon: Shield },
   { to: "/admin/reports", label: "Reports & Analytics", icon: FileBarChart },
   { to: "/admin/health", label: "System Health", icon: HeartPulse },

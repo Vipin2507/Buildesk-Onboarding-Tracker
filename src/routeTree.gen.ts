@@ -43,6 +43,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminActivityRouteImport } from './routes/admin.activity'
 import { Route as AdminAttendanceRouteImport } from './routes/admin.attendance'
 import { Route as AdminAuditRouteImport } from './routes/admin.audit'
+import { Route as AdminAutomationRouteImport } from './routes/admin.automation'
 import { Route as AdminCrmRouteImport } from './routes/admin.crm'
 import { Route as AdminEmployeesRouteImport } from './routes/admin.employees'
 import { Route as AdminErpRouteImport } from './routes/admin.erp'
@@ -267,6 +268,11 @@ const AdminAttendanceRoute = AdminAttendanceRouteImport.update({
 const AdminAuditRoute = AdminAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAutomationRoute = AdminAutomationRouteImport.update({
+  id: '/automation',
+  path: '/automation',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminCrmRoute = AdminCrmRouteImport.update({
@@ -586,6 +592,7 @@ export interface FileRoutesByFullPath {
   '/admin/activity': typeof AdminActivityRoute
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/audit': typeof AdminAuditRoute
+  '/admin/automation': typeof AdminAutomationRoute
   '/admin/crm': typeof AdminCrmRoute
   '/admin/employees': typeof AdminEmployeesRouteWithChildren
   '/admin/erp': typeof AdminErpRoute
@@ -675,6 +682,7 @@ export interface FileRoutesByTo {
   '/admin/activity': typeof AdminActivityRoute
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/audit': typeof AdminAuditRoute
+  '/admin/automation': typeof AdminAutomationRoute
   '/admin/crm': typeof AdminCrmRoute
   '/admin/employees': typeof AdminEmployeesRouteWithChildren
   '/admin/erp': typeof AdminErpRoute
@@ -765,6 +773,7 @@ export interface FileRoutesById {
   '/admin/activity': typeof AdminActivityRoute
   '/admin/attendance': typeof AdminAttendanceRoute
   '/admin/audit': typeof AdminAuditRoute
+  '/admin/automation': typeof AdminAutomationRoute
   '/admin/crm': typeof AdminCrmRoute
   '/admin/employees': typeof AdminEmployeesRouteWithChildren
   '/admin/erp': typeof AdminErpRoute
@@ -858,6 +867,7 @@ export interface FileRouteTypes {
     | '/admin/activity'
     | '/admin/attendance'
     | '/admin/audit'
+    | '/admin/automation'
     | '/admin/crm'
     | '/admin/employees'
     | '/admin/erp'
@@ -947,6 +957,7 @@ export interface FileRouteTypes {
     | '/admin/activity'
     | '/admin/attendance'
     | '/admin/audit'
+    | '/admin/automation'
     | '/admin/crm'
     | '/admin/employees'
     | '/admin/erp'
@@ -1036,6 +1047,7 @@ export interface FileRouteTypes {
     | '/admin/activity'
     | '/admin/attendance'
     | '/admin/audit'
+    | '/admin/automation'
     | '/admin/crm'
     | '/admin/employees'
     | '/admin/erp'
@@ -1367,6 +1379,13 @@ declare module '@tanstack/react-router' {
       path: '/audit'
       fullPath: '/admin/audit'
       preLoaderRoute: typeof AdminAuditRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/automation': {
+      id: '/admin/automation'
+      path: '/automation'
+      fullPath: '/admin/automation'
+      preLoaderRoute: typeof AdminAutomationRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/crm': {
@@ -1797,6 +1816,7 @@ interface AdminRouteChildren {
   AdminActivityRoute: typeof AdminActivityRoute
   AdminAttendanceRoute: typeof AdminAttendanceRoute
   AdminAuditRoute: typeof AdminAuditRoute
+  AdminAutomationRoute: typeof AdminAutomationRoute
   AdminCrmRoute: typeof AdminCrmRoute
   AdminEmployeesRoute: typeof AdminEmployeesRouteWithChildren
   AdminErpRoute: typeof AdminErpRoute
@@ -1813,6 +1833,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminActivityRoute: AdminActivityRoute,
   AdminAttendanceRoute: AdminAttendanceRoute,
   AdminAuditRoute: AdminAuditRoute,
+  AdminAutomationRoute: AdminAutomationRoute,
   AdminCrmRoute: AdminCrmRoute,
   AdminEmployeesRoute: AdminEmployeesRouteWithChildren,
   AdminErpRoute: AdminErpRoute,
