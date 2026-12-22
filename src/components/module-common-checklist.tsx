@@ -21,8 +21,6 @@ import { cn, formatDate } from "@/lib/utils";
 import { useMasterStore, useOnboardingStore, useProjectStore } from "@/stores";
 import type { OnboardingChecklistItem } from "@/types";
 
-type Scope = { kind: "module"; moduleKey: ModuleChecklistKey } | { kind: "post-sales" };
-
 function aggregateItem(rows: OnboardingChecklistItem[]): OnboardingChecklistItem | null {
   if (rows.length === 0) return null;
   const applicable = rows.filter((row) => !row.notApplicable);
@@ -49,16 +47,19 @@ function aggregateItem(rows: OnboardingChecklistItem[]): OnboardingChecklistItem
 
 export function ModuleCommonChecklist({
   companyId,
-  scope,
+  moduleKey,
 }: {
   companyId: string;
-  scope: Scope;
+  /** When omitted, common Post Sales lines are shown. */
+  moduleKey?: ModuleChecklistKey;
 }) {
   const catalog = useMasterStore((s) => s.checklistItems);
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
   const applyCommonChecklistChange = useOnboardingStore((s) => s.applyCommonChecklistChange);
-  const projectIds = useProjectStore((s) =>
-    s.projects.filter((project) => project.companyId === companyId).map((project) => project.id),
+  const projects = useProjectStore((s) => s.projects);
+  const projectIds = useMemo(
+    () => projects.filter((project) => project.companyId === companyId).map((project) => project.id),
+    [projects, companyId],
   );
 
   const commonLines = useMemo(() => {
@@ -66,15 +67,15 @@ export function ModuleCommonChecklist({
     return catalog
       .filter((item) => item.enabled !== false && item.common === true && item.label.trim())
       .filter((item) => {
-        if (scope.kind === "module") {
-          const definition = resolveModuleChecklist(scope.moduleKey, catalog);
+        if (moduleKey) {
+          const definition = resolveModuleChecklist(moduleKey, catalog);
           return definition ? item.sectionKey === definition.section : false;
         }
         return !owned.has(item.sectionKey);
       })
       .slice()
       .sort((a, b) => a.order - b.order);
-  }, [catalog, scope]);
+  }, [catalog, moduleKey]);
 
   const rows = useMemo(() => {
     const ids = new Set(projectIds);

@@ -204,7 +204,7 @@ function ModuleProjectsPage({
         </p>
       </div>
 
-      <ModuleCommonChecklist companyId={companyId} scope={{ kind: "module", moduleKey }} />
+      <ModuleCommonChecklist companyId={companyId} moduleKey={moduleKey} />
 
       {projects.length === 0 ? (
         <EmptyState
@@ -436,7 +436,7 @@ function PostSalesModulePage({
         </section>
 
         <div className="ps-rise ps-rise-2">
-          <ModuleCommonChecklist companyId={companyId} scope={{ kind: "post-sales" }} />
+          <ModuleCommonChecklist companyId={companyId} />
         </div>
 
         {projects.length === 0 ? (
