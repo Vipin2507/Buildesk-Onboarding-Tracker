@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+import { Download, FileSpreadsheet, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { DatePickerField } from "@/components/date-picker-field";
 import { ErpPaymentsBulkUpdateModal } from "@/components/erp/erp-payments-bulk-update-modal";
 import { DataTable } from "@/components/data-table";
 import { EmptyState } from "@/components/empty-state";
@@ -11,7 +12,7 @@ import { ERP_PAYMENTS_COL, ErpPaymentsCompanyExpand } from "@/components/erp/erp
 import {
   ErpPayAmount,
   ErpPayChevron,
-  ErpPayKind,
+  ErpPayModules,
   ErpPayNextDue,
   erpPayStatusClass,
   erpPayVisibleCity,
@@ -237,6 +238,7 @@ function ErpPaymentsPage() {
   const users = useUserStore((s) => s.users);
   const [searchDraft, setSearchDraft] = useState(search.search ?? "");
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -281,7 +283,8 @@ function ErpPaymentsPage() {
         row.companyName.toLowerCase().includes(q) ||
         row.city.toLowerCase().includes(q) ||
         (row.commercialStatus?.toLowerCase().includes(q) ?? false) ||
-        row.projects.some((project) => project.projectName.toLowerCase().includes(q))
+        row.projects.some((project) => project.projectName.toLowerCase().includes(q)) ||
+        (row.modules ?? []).some((module) => module.toLowerCase().includes(q))
       );
     });
 
@@ -415,12 +418,23 @@ function ErpPaymentsPage() {
               aria-label="Search payments"
             />
           </label>
+          <button
+            type="button"
+            className="erp-payments-btn"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Filters
+            {activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+          </button>
           <span className="erp-payments-count">
             {filteredRows.length} shown
             {activeFilterCount > 0 ? ` · ${activeFilterCount} filters` : ""}
           </span>
         </div>
 
+        {filtersOpen ? (
         <div className="erp-payments-filterpanel">
           <label>
             <span className="erp-payments-kpi-label">City</span>
@@ -583,18 +597,20 @@ function ErpPaymentsPage() {
           </label>
           <label>
             <span className="erp-payments-kpi-label">From</span>
-            <input
-              type="date"
+            <DatePickerField
+              compact
+              displayFormat="dd/MM/yyyy"
               value={search.dateFrom ?? ""}
-              onChange={(event) => patchSearch({ dateFrom: event.target.value || undefined })}
+              onChange={(value) => patchSearch({ dateFrom: value || undefined })}
             />
           </label>
           <label>
             <span className="erp-payments-kpi-label">To</span>
-            <input
-              type="date"
+            <DatePickerField
+              compact
+              displayFormat="dd/MM/yyyy"
               value={search.dateTo ?? ""}
-              onChange={(event) => patchSearch({ dateTo: event.target.value || undefined })}
+              onChange={(value) => patchSearch({ dateTo: value || undefined })}
             />
           </label>
           <button
@@ -620,6 +636,7 @@ function ErpPaymentsPage() {
             Clear filters
           </button>
         </div>
+        ) : null}
       </div>
 
       {isLoading ? (
@@ -674,26 +691,29 @@ function ErpPaymentsPage() {
                 sortable: true,
                 sortKey: "companyName",
                 render: (row) => (
-                  <div className="erp-pay-company-id">
-                    <ErpPayKind kind="company" />
-                    <div className="min-w-0">
-                      <Link
-                        to="/companies/$companyId"
-                        params={{ companyId: row.companyId }}
-                        search={{ tab: "Payments" }}
-                        className="erp-pay-name"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        {row.companyName}
-                      </Link>
-                      <div className="erp-pay-meta">
-                        {[erpPayVisibleCity(row.city), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
+                  <div className="min-w-0">
+                    <Link
+                      to="/companies/$companyId"
+                      params={{ companyId: row.companyId }}
+                      search={{ tab: "Payments" }}
+                      className="erp-pay-name"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {row.companyName}
+                    </Link>
+                    <div className="erp-pay-meta">
+                      {[erpPayVisibleCity(row.city), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
                   </div>
                 ),
+              },
+              {
+                key: "modules",
+                header: "Modules",
+                className: ERP_PAYMENTS_COL.modules,
+                render: (row) => <ErpPayModules modules={row.modules} />,
               },
               {
                 key: "deal",

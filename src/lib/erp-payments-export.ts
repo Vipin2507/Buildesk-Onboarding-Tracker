@@ -10,6 +10,7 @@ export function buildErpPaymentsCsv(rows: ErpCompanyPaymentListItem[]): string {
   const headers = [
     "Company",
     "City",
+    "Modules",
     "Subscription",
     "Deal",
     "Received",
@@ -27,6 +28,7 @@ export function buildErpPaymentsCsv(rows: ErpCompanyPaymentListItem[]): string {
       [
         csvEscape(r.companyName),
         csvEscape(r.city),
+        csvEscape((r.modules ?? []).join("; ")),
         csvEscape(r.commercialStatus),
         csvEscape(r.dealSize),
         csvEscape(r.paymentReceived),
@@ -44,6 +46,7 @@ export function buildErpPaymentsCsv(rows: ErpCompanyPaymentListItem[]): string {
         [
           csvEscape(`${r.companyName} / ${project.projectName}`),
           csvEscape(project.city),
+          csvEscape((r.modules ?? []).join("; ")),
           csvEscape("Project"),
           csvEscape(project.dealSize),
           csvEscape(project.paymentReceived),

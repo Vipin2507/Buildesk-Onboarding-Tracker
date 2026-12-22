@@ -100,6 +100,7 @@ export type ErpCompanyPaymentListItem = {
   onboardingManagerId?: string;
   supportManager1Id?: string;
   supportManager2Id?: string;
+  modules: string[];
   dealSize: number;
   paymentReceived: number;
   pendingAmount: number;

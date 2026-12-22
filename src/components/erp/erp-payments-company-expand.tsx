@@ -6,7 +6,7 @@ import { ErpProjectPaymentLedger } from "@/components/erp/erp-project-payment-le
 import {
   ErpPayAmount,
   ErpPayChevron,
-  ErpPayKind,
+  ErpPayModules,
   ErpPayNextDue,
   erpPayStatusClass,
   erpPayVisibleCity,
@@ -17,7 +17,7 @@ import type { ErpCompanyPaymentListItem, ErpProjectPaymentListItem } from "@/typ
 export {
   ErpPayAmount,
   ErpPayChevron,
-  ErpPayKind,
+  ErpPayModules,
   ErpPayNextDue,
   erpPayStatusClass,
 } from "@/components/erp/erp-payments-visual";
@@ -27,6 +27,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 export const ERP_PAYMENTS_COL = {
   expand: "w-10",
   company: "min-w-[12rem]",
+  modules: "min-w-[10rem]",
   deal: "w-[7.75rem]",
   received: "w-[7.75rem]",
   pending: "w-[7.75rem]",
@@ -55,29 +56,28 @@ function ProjectLedgerPanel({ project }: { project: ErpProjectPaymentListItem })
 
 function ProjectName({ project, city }: { project: ErpProjectPaymentListItem; city: string }) {
   return (
-    <div className="erp-pay-project-id">
-      <ErpPayKind kind="project" />
-      <div className="min-w-0">
-        <Link
-          to="/projects/$projectId"
-          params={{ projectId: project.projectId }}
-          search={{ tab: "payments" }}
-          className="erp-pay-name block truncate"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {project.projectName}
-        </Link>
-        {city ? <div className="erp-pay-meta truncate">{city}</div> : null}
-      </div>
+    <div className="min-w-0">
+      <Link
+        to="/projects/$projectId"
+        params={{ projectId: project.projectId }}
+        search={{ tab: "payments" }}
+        className="erp-pay-name block truncate"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {project.projectName}
+      </Link>
+      {city ? <div className="erp-pay-meta truncate">{city}</div> : null}
     </div>
   );
 }
 
 function ProjectPaymentDesktopRow({
   project,
+  modules,
   index,
 }: {
   project: ErpProjectPaymentListItem;
+  modules: string[];
   index: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -97,6 +97,9 @@ function ProjectPaymentDesktopRow({
         </td>
         <td className={cn(ERP_PAYMENTS_COL.company, "align-middle")}>
           <ProjectName project={project} city={city} />
+        </td>
+        <td className={cn(ERP_PAYMENTS_COL.modules, "align-middle")}>
+          <ErpPayModules modules={modules} />
         </td>
         <td className={cn(ERP_PAYMENTS_COL.deal, "erp-pay-num whitespace-nowrap align-middle")}>
           <ErpPayAmount value={project.dealSize} />
@@ -121,7 +124,7 @@ function ProjectPaymentDesktopRow({
       <AnimatePresence initial={false}>
         {open ? (
           <tr className="erp-pay-ledger-row">
-            <td colSpan={7} className="p-0">
+            <td colSpan={8} className="p-0">
               <ProjectLedgerPanel project={project} />
             </td>
           </tr>
@@ -133,9 +136,11 @@ function ProjectPaymentDesktopRow({
 
 function ProjectPaymentMobileCard({
   project,
+  modules,
   index,
 }: {
   project: ErpProjectPaymentListItem;
+  modules: string[];
   index: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -157,6 +162,9 @@ function ProjectPaymentMobileCard({
         <ErpPayChevron open={open} />
         <span className="min-w-0 flex-1">
           <ProjectName project={project} city={city} />
+          <span className="mt-1.5 block">
+            <ErpPayModules modules={modules} />
+          </span>
           <span className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
             <span>
               <span className="erp-pay-meta block">Deal</span>
@@ -193,7 +201,6 @@ export function ErpPaymentsCompanyExpand({ row }: { row: ErpCompanyPaymentListIt
     <div className="erp-pay-expand">
       <div className="erp-pay-expand-head">
         <p>
-          <span className="erp-pay-expand-label">Projects</span>
           {row.projectCount} {row.projectCount === 1 ? "project" : "projects"} under this company
         </p>
         <Link
@@ -212,14 +219,24 @@ export function ErpPaymentsCompanyExpand({ row }: { row: ErpCompanyPaymentListIt
             <table className="w-full table-fixed">
               <tbody>
                 {row.projects.map((project, index) => (
-                  <ProjectPaymentDesktopRow key={project.projectId} project={project} index={index} />
+                  <ProjectPaymentDesktopRow
+                    key={project.projectId}
+                    project={project}
+                    modules={row.modules}
+                    index={index}
+                  />
                 ))}
               </tbody>
             </table>
           </div>
           <div className="md:hidden">
             {row.projects.map((project, index) => (
-              <ProjectPaymentMobileCard key={project.projectId} project={project} index={index} />
+              <ProjectPaymentMobileCard
+                key={project.projectId}
+                project={project}
+                modules={row.modules}
+                index={index}
+              />
             ))}
           </div>
         </>

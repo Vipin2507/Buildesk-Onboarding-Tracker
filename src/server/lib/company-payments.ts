@@ -1010,6 +1010,7 @@ export function listErpCompanyPaymentSummaries(): {
       onboardingManagerId: c.onboardingManagerId || undefined,
       supportManager1Id: c.supportManager1Id || undefined,
       supportManager2Id: c.supportManager2Id || undefined,
+      modules: c.modules.filter((module) => module.optedIn).map((module) => module.label),
       dealSize,
       paymentReceived,
       pendingAmount,

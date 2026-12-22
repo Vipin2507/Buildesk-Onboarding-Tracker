@@ -3370,8 +3370,7 @@ button.aa-row:focus-visible {
   border-color: var(--border-subtle);
 }
 .erp-payments .text-muted-foreground { color: var(--text-muted); }
-.erp-payments-filterpanel select,
-.erp-payments-filterpanel input[type="date"] {
+.erp-payments-filterpanel select {
   width: 100%;
   height: 28px;
   min-width: 0;
@@ -3382,11 +3381,32 @@ button.aa-row:focus-visible {
   color: var(--text-primary);
   font-size: var(--erp-pay-micro);
 }
-.erp-payments-filterpanel select:focus,
-.erp-payments-filterpanel input[type="date"]:focus {
+.erp-payments-filterpanel select:focus {
   outline: none;
   border-color: var(--primary-500);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-500) 22%, transparent);
+}
+.erp-payments-filterpanel .flex {
+  width: 100%;
+}
+.erp-pay-modules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.erp-pay-module {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .erp-pay-ledger-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .erp-pay-iconbtn {
