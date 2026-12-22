@@ -12,6 +12,7 @@ import {
   ErpPayAmount,
   ErpPayChevron,
   ErpPayCollectedBar,
+  ErpPayKind,
   ErpPayNextDue,
   erpPayStatusClass,
   erpPayVisibleCity,
@@ -337,6 +338,9 @@ function ErpPaymentsPage() {
             layout="fixed"
             expandDuration={0.22}
             expandedRowIds={expandedRowIds}
+            getRowClassName={(row) =>
+              cn("erp-pay-company-row", expandedRowIds.has(row.companyId) && "is-open")
+            }
             onRowClick={(row) => toggleExpand(row.companyId)}
             renderExpandedRow={(row) => <ErpPaymentsCompanyExpand row={row} />}
             columns={[
@@ -348,23 +352,26 @@ function ErpPaymentsPage() {
               },
               {
                 key: "company",
-                header: "Company",
+                header: "Company / Project",
                 className: ERP_PAYMENTS_COL.company,
                 render: (row) => (
-                  <div className="min-w-0">
-                    <Link
-                      to="/companies/$companyId"
-                      params={{ companyId: row.companyId }}
-                      search={{ tab: "Payments" }}
-                      className="erp-pay-name"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      {row.companyName}
-                    </Link>
-                    <div className="erp-pay-meta">
-                      {[erpPayVisibleCity(row.city), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
-                        .filter(Boolean)
-                        .join(" · ")}
+                  <div className="erp-pay-company-id">
+                    <ErpPayKind kind="company" />
+                    <div className="min-w-0">
+                      <Link
+                        to="/companies/$companyId"
+                        params={{ companyId: row.companyId }}
+                        search={{ tab: "Payments" }}
+                        className="erp-pay-name"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {row.companyName}
+                      </Link>
+                      <div className="erp-pay-meta">
+                        {[erpPayVisibleCity(row.city), `${row.projectCount} ${row.projectCount === 1 ? "project" : "projects"}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
                     </div>
                   </div>
                 ),

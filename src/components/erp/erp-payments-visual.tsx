@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { Building2, ChevronRight, FolderKanban } from "lucide-react";
 
 import { cn, formatDate, formatInr } from "@/lib/utils";
 import type { CompanyPaymentStatus } from "@/types";
@@ -10,6 +10,16 @@ export function erpPayStatusClass(status: CompanyPaymentStatus | string) {
     return "erp-pay-status is-partial";
   }
   return "erp-pay-status is-na";
+}
+
+export function ErpPayKind({ kind }: { kind: "company" | "project" }) {
+  const Icon = kind === "company" ? Building2 : FolderKanban;
+  return (
+    <span className={cn("erp-pay-kind", kind === "company" ? "is-company" : "is-project")}>
+      <Icon className="h-3 w-3" aria-hidden />
+      {kind === "company" ? "Company" : "Project"}
+    </span>
+  );
 }
 
 export function ErpPayChevron({ open }: { open: boolean }) {

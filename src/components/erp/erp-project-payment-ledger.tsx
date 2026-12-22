@@ -39,10 +39,12 @@ export function ErpProjectPaymentLedger({
   companyId,
   projectId,
   title,
+  compact = false,
 }: {
   companyId: string;
   projectId?: string;
   title: string;
+  compact?: boolean;
 }) {
   const { isAdmin, can } = usePermissions();
   const canManage = isAdmin || can("manageCompanies");
@@ -235,17 +237,21 @@ export function ErpProjectPaymentLedger({
   }
 
   return (
-    <div className="erp-pay-ledger">
+    <div className={compact ? "erp-pay-ledger is-compact" : "erp-pay-ledger"}>
       <div className="erp-pay-ledger-head">
-        <div>
-          <div className="erp-pay-ledger-title">{title}</div>
-          <div className="erp-pay-ledger-pills">
-            <span className="erp-pay-chip">Deal {formatInr(data.dealSize)}</span>
-            <span className="erp-pay-chip">Received {formatInr(data.paymentReceived)}</span>
-            <span className="erp-pay-chip">Pending {formatInr(data.pendingAmount)}</span>
-            <span className={erpPayStatusClass(data.paymentStatus)}>{data.paymentStatus}</span>
+        {compact ? (
+          <div className="erp-pay-ledger-kicker">{projectId ? "Project ledger" : "Company ledger"}</div>
+        ) : (
+          <div>
+            <div className="erp-pay-ledger-title">{title}</div>
+            <div className="erp-pay-ledger-pills">
+              <span className="erp-pay-chip">Deal {formatInr(data.dealSize)}</span>
+              <span className="erp-pay-chip">Received {formatInr(data.paymentReceived)}</span>
+              <span className="erp-pay-chip">Pending {formatInr(data.pendingAmount)}</span>
+              <span className={erpPayStatusClass(data.paymentStatus)}>{data.paymentStatus}</span>
+            </div>
           </div>
-        </div>
+        )}
         <div className="erp-pay-ledger-actions">
           {projectId ? (
             <Link

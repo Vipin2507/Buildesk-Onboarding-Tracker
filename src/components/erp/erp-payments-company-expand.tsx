@@ -7,6 +7,7 @@ import {
   ErpPayAmount,
   ErpPayChevron,
   ErpPayCollectedBar,
+  ErpPayKind,
   ErpPayNextDue,
   erpPayStatusClass,
   erpPayVisibleCity,
@@ -18,6 +19,7 @@ export {
   ErpPayAmount,
   ErpPayChevron,
   ErpPayCollectedBar,
+  ErpPayKind,
   ErpPayNextDue,
   erpPayStatusClass,
 } from "@/components/erp/erp-payments-visual";
@@ -48,6 +50,7 @@ function ProjectLedgerPanel({ project }: { project: ErpProjectPaymentListItem })
         companyId={project.companyId}
         projectId={project.projectId}
         title={project.projectName}
+        compact
       />
     </motion.div>
   );
@@ -55,28 +58,43 @@ function ProjectLedgerPanel({ project }: { project: ErpProjectPaymentListItem })
 
 function ProjectName({ project, city }: { project: ErpProjectPaymentListItem; city: string }) {
   return (
-    <div className="min-w-0">
-      <Link
-        to="/projects/$projectId"
-        params={{ projectId: project.projectId }}
-        search={{ tab: "payments" }}
-        className="erp-pay-name block truncate"
-        onClick={(event) => event.stopPropagation()}
-      >
-        {project.projectName}
-      </Link>
-      {city ? <div className="erp-pay-meta truncate">{city}</div> : null}
+    <div className="erp-pay-project-id">
+      <ErpPayKind kind="project" />
+      <div className="min-w-0">
+        <Link
+          to="/projects/$projectId"
+          params={{ projectId: project.projectId }}
+          search={{ tab: "payments" }}
+          className="erp-pay-name block truncate"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {project.projectName}
+        </Link>
+        {city ? <div className="erp-pay-meta truncate">{city}</div> : null}
+      </div>
     </div>
   );
 }
 
-function ProjectPaymentDesktopRow({ project }: { project: ErpProjectPaymentListItem }) {
+function ProjectPaymentDesktopRow({
+  project,
+  index,
+}: {
+  project: ErpProjectPaymentListItem;
+  index: number;
+}) {
   const [open, setOpen] = useState(false);
   const city = erpPayVisibleCity(project.city);
 
   return (
     <Fragment>
-      <tr className="erp-pay-project-row cursor-pointer" onClick={() => setOpen((value) => !value)}>
+      <motion.tr
+        className={cn("erp-pay-project-row cursor-pointer", open && "is-open")}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, delay: Math.min(index * 0.04, 0.16), ease: EASE }}
+        onClick={() => setOpen((value) => !value)}
+      >
         <td className={cn(ERP_PAYMENTS_COL.expand, "align-middle")}>
           <ErpPayChevron open={open} />
         </td>
@@ -105,10 +123,10 @@ function ProjectPaymentDesktopRow({ project }: { project: ErpProjectPaymentListI
             nextDueAmount={project.nextDueAmount}
           />
         </td>
-      </tr>
+      </motion.tr>
       <AnimatePresence initial={false}>
         {open ? (
-          <tr>
+          <tr className="erp-pay-ledger-row">
             <td colSpan={8} className="p-0">
               <ProjectLedgerPanel project={project} />
             </td>
@@ -119,12 +137,23 @@ function ProjectPaymentDesktopRow({ project }: { project: ErpProjectPaymentListI
   );
 }
 
-function ProjectPaymentMobileCard({ project }: { project: ErpProjectPaymentListItem }) {
+function ProjectPaymentMobileCard({
+  project,
+  index,
+}: {
+  project: ErpProjectPaymentListItem;
+  index: number;
+}) {
   const [open, setOpen] = useState(false);
   const city = erpPayVisibleCity(project.city);
 
   return (
-    <div className="erp-pay-project-row">
+    <motion.div
+      className={cn("erp-pay-project-row", open && "is-open")}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, delay: Math.min(index * 0.04, 0.16), ease: EASE }}
+    >
       <button
         type="button"
         className="flex w-full items-start gap-2 px-[13px] py-1.5 text-left"
@@ -165,7 +194,7 @@ function ProjectPaymentMobileCard({ project }: { project: ErpProjectPaymentListI
       <AnimatePresence initial={false}>
         {open ? <ProjectLedgerPanel project={project} /> : null}
       </AnimatePresence>
-    </div>
+    </motion.div>
   );
 }
 
@@ -174,7 +203,8 @@ export function ErpPaymentsCompanyExpand({ row }: { row: ErpCompanyPaymentListIt
     <div className="erp-pay-expand">
       <div className="erp-pay-expand-head">
         <p>
-          {row.projectCount} {row.projectCount === 1 ? "project" : "projects"} · each project keeps its own ledger
+          <span className="erp-pay-expand-label">Projects</span>
+          {row.projectCount} {row.projectCount === 1 ? "project" : "projects"} under this company
         </p>
         <Link
           to="/companies/$companyId"
@@ -185,21 +215,21 @@ export function ErpPaymentsCompanyExpand({ row }: { row: ErpCompanyPaymentListIt
         </Link>
       </div>
       {row.projects.length === 0 ? (
-        <ErpProjectPaymentLedger companyId={row.companyId} title={`${row.companyName} ledger`} />
+        <ErpProjectPaymentLedger companyId={row.companyId} title={`${row.companyName} ledger`} compact />
       ) : (
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full table-fixed">
               <tbody>
-                {row.projects.map((project) => (
-                  <ProjectPaymentDesktopRow key={project.projectId} project={project} />
+                {row.projects.map((project, index) => (
+                  <ProjectPaymentDesktopRow key={project.projectId} project={project} index={index} />
                 ))}
               </tbody>
             </table>
           </div>
           <div className="md:hidden">
-            {row.projects.map((project) => (
-              <ProjectPaymentMobileCard key={project.projectId} project={project} />
+            {row.projects.map((project, index) => (
+              <ProjectPaymentMobileCard key={project.projectId} project={project} index={index} />
             ))}
           </div>
         </>
@@ -208,6 +238,7 @@ export function ErpPaymentsCompanyExpand({ row }: { row: ErpCompanyPaymentListIt
         <ErpProjectPaymentLedger
           companyId={row.companyId}
           title="Company ledger not assigned to a project"
+          compact
         />
       ) : null}
     </div>

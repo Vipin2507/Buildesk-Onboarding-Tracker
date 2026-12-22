@@ -3496,8 +3496,53 @@ button.aa-row:focus-visible {
   color: #fca5a5;
 }
 
+.erp-pay-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.erp-pay-kind.is-company {
+  background: var(--primary-50);
+  color: var(--primary-700);
+  border: 1px solid color-mix(in srgb, var(--primary-500) 22%, transparent);
+}
+.erp-pay-kind.is-project {
+  background: color-mix(in srgb, var(--success-500) 12%, var(--bg-surface));
+  color: var(--success-700);
+  border: 1px solid color-mix(in srgb, var(--success-500) 24%, transparent);
+}
+.dark .erp-pay-kind.is-company,
+[data-theme="dark"] .erp-pay-kind.is-company {
+  background: color-mix(in srgb, var(--primary-500) 18%, var(--bg-surface));
+  color: #9fd4ff;
+}
+.dark .erp-pay-kind.is-project,
+[data-theme="dark"] .erp-pay-kind.is-project {
+  background: color-mix(in srgb, var(--success-500) 18%, var(--bg-surface));
+  color: #6ee7b7;
+}
+.erp-pay-company-id,
+.erp-pay-project-id {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.erp-pay-company-row.is-open {
+  background: color-mix(in srgb, var(--primary-500) 7%, var(--bg-surface));
+  box-shadow: inset 3px 0 0 var(--primary-500);
+}
 .erp-pay-expand {
-  background: var(--bg-nested);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--primary-500) 6%, var(--bg-nested)), var(--bg-nested));
   border-left: 3px solid var(--primary-500);
 }
 .erp-pay-expand-head {
@@ -3506,19 +3551,52 @@ button.aa-row:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 13px;
+  padding: 5px 13px;
 }
-.erp-pay-expand-head p { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.erp-pay-expand-head p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.erp-pay-expand-label {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--success-500) 12%, var(--bg-surface));
+  color: var(--success-700);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 .erp-pay-expand-head a { font-size: 12px; font-weight: 600; color: var(--primary-600); }
 .erp-pay-expand-head a:hover { color: var(--primary-500); }
-.erp-pay-project-row { background: var(--bg-nested); border-top: 1px solid var(--border-subtle); }
-.erp-pay-project-row:hover { background: color-mix(in srgb, var(--primary-500) 6%, var(--bg-nested)); }
-.erp-pay-project-row td { padding: 6px 13px; font-size: 12px; }
-.erp-pay-project-row .erp-pay-name { font-size: 13px; }
+.erp-pay-project-row {
+  background: color-mix(in srgb, var(--bg-surface) 72%, var(--bg-nested));
+  border-top: 1px solid var(--border-subtle);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--success-500) 70%, transparent);
+}
+.erp-pay-project-row:hover,
+.erp-pay-project-row.is-open {
+  background: color-mix(in srgb, var(--success-500) 7%, var(--bg-surface));
+}
+.erp-pay-project-row td { padding: 5px 13px 5px 21px; font-size: 12px; }
+.erp-pay-project-row .erp-pay-name { font-size: 13px; color: var(--text-primary); }
+.erp-pay-project-row .erp-pay-name:hover { color: var(--primary-600); }
+.erp-pay-ledger-row td { background: var(--bg-nested); }
 
 .erp-pay-ledger {
   padding: 8px 13px 13px;
   background: var(--bg-nested);
+}
+.erp-pay-ledger.is-compact {
+  padding: 6px 13px 8px 21px;
+  background: color-mix(in srgb, var(--success-500) 4%, var(--bg-nested));
 }
 .erp-pay-ledger-head {
   display: flex;
@@ -3528,7 +3606,15 @@ button.aa-row:focus-visible {
   gap: 8px;
   margin-bottom: 8px;
 }
+.erp-pay-ledger.is-compact .erp-pay-ledger-head { margin-bottom: 6px; }
 .erp-pay-ledger-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.erp-pay-ledger-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
 .erp-pay-ledger-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .erp-pay-chip {
   display: inline-flex;
@@ -3553,6 +3639,8 @@ button.aa-row:focus-visible {
   background: var(--bg-surface);
   padding: 8px 10px;
 }
+.erp-pay-ledger.is-compact .erp-pay-panel { padding: 6px 8px; }
+.erp-pay-ledger.is-compact .erp-pay-cta { height: 24px; }
 .erp-pay-panel-head {
   display: flex;
   align-items: center;
@@ -3611,6 +3699,7 @@ button.aa-row:focus-visible {
   .erp-payments-btn,
   .erp-pay-chevron,
   .erp-payments-table tbody tr,
+  .erp-pay-project-row,
   .erp-payments-spin {
     transition: none;
     animation: none;
