@@ -54,18 +54,15 @@ export const applyErpPaymentsSheet = createServerFn({ method: "POST" })
               companyId: z.string().min(1),
               projectId: z.string().min(1).optional(),
               applyToAllProjects: z.boolean().optional(),
-              email: z.string().max(200).optional(),
-              quantity: z.number().nullable().optional(),
-              pricePerProject: z.number().nullable().optional(),
               dealValue: z.number().nullable().optional(),
               dealValueWithGst: z.number().nullable().optional(),
-              payableDeal: z.number().nullable().optional(),
+              paidAmount: z.number().nullable().optional(),
+              pendingAmount: z.number().nullable().optional(),
               startDate: z.string().nullable().optional(),
               endDate: z.string().nullable().optional(),
-              paymentStatus: z
-                .enum(["NA", "Fully paid", "Partially paid", "Pending", "Part payment subscription"])
-                .nullable()
-                .optional(),
+              dueDates: z.array(z.string().min(1)).max(40).optional(),
+              renewalOrNew: z.string().max(80).optional(),
+              remarks: z.string().max(2000).optional(),
             }),
           )
           .min(1)

@@ -1,5 +1,11 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 
+import {
+  combineErpPaymentsSheetRows,
+  ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE,
+  projectSharesForDeal,
+  type ErpPaymentsSheetRawRow,
+} from "@/lib/erp-payments-sheet-import";
 import type {
   CompanyPaymentHistoryEntry,
   CompanyPaymentStatus,
@@ -357,7 +363,15 @@ function listProjectPaymentRows(companyId: string): ErpProjectPaymentListItem[] 
     const rollups = syncProjectPaymentRollups(project.id);
     const projectTx = txs.filter((row) => row.projectId === project.id);
     const projectInstallments = installments.filter((row) => row.projectId === project.id);
-    const due = computeInstallmentDueInfo(projectInstallments);
+    const companyInstallments = installments.filter((row) => !row.projectId);
+    const dueSource =
+      projectInstallments.length > 0
+        ? projectInstallments
+        : companyInstallments.map((row) => ({
+            ...row,
+            amount: projects.length > 0 ? row.amount / projects.length : row.amount,
+          }));
+    const due = computeInstallmentDueInfo(dueSource);
     const collectionPercent =
       rollups.dealSize > 0 ? Math.min(100, Math.round((rollups.received / rollups.dealSize) * 100)) : 0;
     return {
@@ -420,9 +434,12 @@ export function getProjectPaymentsSnapshot(projectId: string): ProjectPaymentsSn
   const transactions = listCompanyPaymentTransactions(project.companyId).filter(
     (tx) => tx.projectId === projectId,
   );
-  const installments = listCompanyPaymentInstallments(project.companyId).filter(
-    (row) => row.projectId === projectId,
-  );
+  const companyInstallments = listCompanyPaymentInstallments(project.companyId);
+  const projectInstallments = companyInstallments.filter((row) => row.projectId === projectId);
+  const installments =
+    projectInstallments.length > 0
+      ? projectInstallments
+      : companyInstallments.filter((row) => !row.projectId);
   return {
     projectId,
     projectName: project.name,
@@ -442,87 +459,185 @@ export type ErpPaymentsSheetApplyRow = {
   companyId: string;
   projectId?: string;
   applyToAllProjects?: boolean;
-  email?: string;
-  quantity?: number | null;
-  pricePerProject?: number | null;
   dealValue?: number | null;
   dealValueWithGst?: number | null;
-  payableDeal?: number | null;
+  paidAmount?: number | null;
+  pendingAmount?: number | null;
   startDate?: string | null;
   endDate?: string | null;
-  paymentStatus?: CompanyPaymentStatus | null;
+  dueDates?: string[];
+  renewalOrNew?: string;
+  remarks?: string;
 };
+
+function sheetRowsForCompany(rows: ErpPaymentsSheetApplyRow[]): ErpPaymentsSheetRawRow[] {
+  return rows.map((row, index) => ({
+    rowNumber: index + 1,
+    client: "",
+    renewalOrNew: row.renewalOrNew ?? "",
+    startDate: row.startDate ?? null,
+    endDate: row.endDate ?? null,
+    dealValue: row.dealValue ?? null,
+    dealValueWithGst: row.dealValueWithGst ?? null,
+    paidAmount: row.paidAmount ?? null,
+    pendingAmount: row.pendingAmount ?? null,
+    dueDates: row.dueDates ?? [],
+    remarks: row.remarks ?? "",
+    parseErrors: [],
+  }));
+}
+
+function replaceSheetInstallments(
+  companyId: string,
+  dueDates: string[],
+  amount: number,
+  pendingAmount: number,
+  multiYear: boolean,
+) {
+  const db = getDb();
+  const now = nowIso();
+  const today = todayDateIso();
+  const existing = db
+    .select()
+    .from(t.companyPaymentInstallments)
+    .where(eq(t.companyPaymentInstallments.companyId, companyId))
+    .all();
+  for (const row of existing) {
+    if (row.notes === ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE) {
+      db.delete(t.companyPaymentInstallments).where(eq(t.companyPaymentInstallments.id, row.id)).run();
+    }
+  }
+  const dates = dueDates.length > 0 ? dueDates : [];
+  dates.forEach((dueDate, index) => {
+    const paid = pendingAmount <= 0;
+    db.insert(t.companyPaymentInstallments)
+      .values({
+        id: newId(),
+        companyId,
+        projectId: null,
+        sequence: index + 1,
+        label: multiYear ? `Year ${index + 1} payment` : "Renewal",
+        amount,
+        dueDate: dueDate.slice(0, 10),
+        status: paid ? "paid" : dueDate < today ? "overdue" : "pending",
+        notes: ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  });
+  db.update(t.companies)
+    .set({
+      installmentCount: dates.length,
+      installmentAmount: dates.length > 0 ? String(amount) : null,
+      installmentDueDate:
+        dates.find((date) => date >= today) ?? dates.at(-1) ?? null,
+      updatedAt: now,
+    })
+    .where(eq(t.companies.id, companyId))
+    .run();
+}
 
 export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
   const db = getDb();
-  const touched = new Set<string>();
+  const grouped = new Map<string, ErpPaymentsSheetApplyRow[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.companyId) ?? [];
+    list.push(row);
+    grouped.set(row.companyId, list);
+  }
+
   let updatedProjects = 0;
   let updatedCompanies = 0;
 
-  for (const row of rows) {
-    const company = requireCompany(row.companyId);
+  for (const [companyId, companyRows] of grouped) {
+    const company = requireCompany(companyId);
     const now = nowIso();
-    const targets = row.applyToAllProjects || !row.projectId
-      ? companyProjects(company.id)
-      : [requireProject(row.projectId)];
-    const deal = row.pricePerProject ?? row.payableDeal;
-    for (const project of targets) {
-      if (project.companyId !== company.id) {
-        throw new ApiError(400, "Project does not belong to this company");
-      }
+    const combined = combineErpPaymentsSheetRows(sheetRowsForCompany(companyRows));
+    const projects = companyProjects(company.id);
+    const shares = projectSharesForDeal(combined, projects.length);
+    const ledgerCount = db
+      .select()
+      .from(t.companyPaymentTransactions)
+      .where(eq(t.companyPaymentTransactions.companyId, company.id))
+      .all().length;
+
+    projects.forEach((project, index) => {
+      const deal = shares.deal[index] ?? 0;
+      const paid = shares.paid[index] ?? 0;
+      const pending = shares.pending[index] ?? Math.max(0, deal - paid);
+      const status = derivePaymentStatus(paid, deal);
       db.update(t.projects)
         .set({
-          dealSize: deal ?? project.dealSize,
-          startDate: row.startDate || project.startDate,
-          paymentStatus: row.paymentStatus ?? project.paymentStatus,
-          paymentReceived:
-            row.paymentStatus === "Fully paid" && deal != null
-              ? deal
-              : project.paymentReceived,
-          units: row.quantity != null ? Math.round(row.quantity) : project.units,
+          dealSize: deal,
+          startDate: combined.startDate || project.startDate,
+          paymentReceived: ledgerCount > 0 ? project.paymentReceived : paid,
+          pendingAmount: ledgerCount > 0 ? project.pendingAmount : pending,
+          paymentStatus: ledgerCount > 0 ? project.paymentStatus : status,
           updatedAt: now,
         })
         .where(eq(t.projects.id, project.id))
         .run();
       updatedProjects += 1;
-    }
+    });
 
     const companySet: Record<string, unknown> = { updatedAt: now };
-    if (row.email?.trim()) companySet.email = row.email.trim();
-    if (row.quantity != null) companySet.usersPurchased = Math.round(row.quantity);
-    if (row.dealValue != null) {
-      companySet.dealSize = String(row.dealValue);
-      companySet.taxableAmount = String(row.dealValue);
-      companySet.totalCost = String(row.dealValue);
+    if (combined.dealValue != null) {
+      companySet.taxableAmount = String(combined.dealValue);
+      companySet.totalCost = String(combined.dealValue);
     }
-    if (row.dealValueWithGst != null) companySet.amountWithGst = String(row.dealValueWithGst);
-    if (row.dealValue != null && row.dealValueWithGst != null) {
-      companySet.gstAmount = String(Math.max(0, row.dealValueWithGst - row.dealValue));
+    if (combined.dealValueWithGst != null) {
+      companySet.amountWithGst = String(combined.dealValueWithGst);
     }
-    if (row.startDate) companySet.startDate = row.startDate;
-    if (row.endDate) {
-      companySet.endDate = row.endDate;
-      companySet.planExpiry = row.endDate;
+    if (combined.dealValue != null && combined.dealValueWithGst != null) {
+      companySet.gstAmount = String(Math.max(0, combined.dealValueWithGst - combined.dealValue));
     }
-    if (row.paymentStatus) companySet.paymentStatus = row.paymentStatus;
+    if (combined.startDate) companySet.startDate = combined.startDate;
+    if (combined.endDate) companySet.endDate = combined.endDate;
+    const expiry = combined.multiYear ? combined.endDate : (combined.renewalDate ?? combined.endDate);
+    if (expiry) companySet.planExpiry = expiry;
+    companySet.dealSize = String(
+      projects.length > 0 ? shares.deal.reduce((sum, value) => sum + value, 0) : combined.annualDealWithGst,
+    );
+    if (ledgerCount === 0) {
+      companySet.paymentReceived = String(combined.annualPaidAmount);
+      companySet.pendingAmount = String(combined.annualPendingAmount);
+      companySet.paymentStatus = derivePaymentStatus(combined.annualPaidAmount, combined.annualDealWithGst);
+    }
     db.update(t.companies).set(companySet).where(eq(t.companies.id, company.id)).run();
-    touched.add(company.id);
-  }
 
-  for (const companyId of touched) {
-    const projects = companyProjects(companyId);
+    const installmentDates = combined.multiYear
+      ? combined.dueDates
+      : combined.renewalDate
+        ? [combined.renewalDate]
+        : [];
+    const installmentAmount =
+      combined.multiYear && combined.dueDates.length === combined.years
+        ? combined.annualDealWithGst
+        : combined.annualPendingAmount > 0
+          ? combined.multiYear && combined.dueDates.length > 1
+            ? Math.round((combined.annualPendingAmount / combined.dueDates.length) * 100) / 100
+            : combined.annualPendingAmount
+          : combined.annualDealWithGst;
+    replaceSheetInstallments(
+      company.id,
+      installmentDates,
+      installmentAmount,
+      combined.annualPendingAmount,
+      combined.multiYear,
+    );
+
     if (projects.length > 0) {
-      const deal = projects.reduce((sum, project) => sum + num(project.dealSize), 0);
-      getDb()
-        .update(t.companies)
+      const deal = companyProjects(company.id).reduce((sum, project) => sum + num(project.dealSize), 0);
+      db.update(t.companies)
         .set({
           dealSize: String(deal),
           updatedAt: nowIso(),
         })
-        .where(eq(t.companies.id, companyId))
+        .where(eq(t.companies.id, company.id))
         .run();
     }
-    syncCompanyPaymentRollups(companyId);
+    syncCompanyPaymentRollups(company.id);
     updatedCompanies += 1;
   }
 

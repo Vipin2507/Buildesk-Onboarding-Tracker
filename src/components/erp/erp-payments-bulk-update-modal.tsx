@@ -26,7 +26,6 @@ import {
   buildErpPaymentsSheetPlan,
   downloadErpPaymentsSheetTemplate,
   parseErpPaymentsSheetFile,
-  projectPrice,
   type ErpPaymentsPickOverrides,
   type ErpPaymentsSheetRawRow,
 } from "@/lib/erp-payments-sheet-import";
@@ -197,15 +196,15 @@ export function ErpPaymentsBulkUpdateModal({
           rows: rows.map((row) => ({
             companyId: row.companyId!,
             applyToAllProjects: true,
-            email: row.email || undefined,
-            quantity: row.quantity,
-            pricePerProject: row.pricePerProject,
             dealValue: row.dealValue,
             dealValueWithGst: row.dealValueWithGst,
-            payableDeal: projectPrice(row),
+            paidAmount: row.paidAmount,
+            pendingAmount: row.pendingAmount,
             startDate: row.startDate,
             endDate: row.endDate,
-            paymentStatus: row.paymentStatus,
+            dueDates: row.dueDates,
+            renewalOrNew: row.renewalOrNew || undefined,
+            remarks: row.remarks || undefined,
           })),
         },
       });
@@ -232,8 +231,11 @@ export function ErpPaymentsBulkUpdateModal({
         <AlertDialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <AlertDialogTitle>Bulk update payments</AlertDialogTitle>
           <AlertDialogDescription>
-            Upload the ERP payments sheet. Client matches the company. Price per project is applied
-            to every project under that company. Recorded payment history stays as it is.
+            Upload the ERP payments sheet. Company Name matches the company. Deal value with GST,
+            paid amount, and pending amount are split equally across that company’s projects. Deals
+            longer than one year are divided by the number of years. Multi-year deals keep the next
+            payment due dates; one-year deals keep the renewal date. Recorded payment history stays
+            as it is.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -282,8 +284,9 @@ export function ErpPaymentsBulkUpdateModal({
               <Upload className="mb-2 h-8 w-8 text-muted-foreground" />
               <p className="text-sm font-medium">Drop the payments Excel file here</p>
               <p className="mt-1 max-w-xl text-[11px] text-muted-foreground">
-                Client matches the company. Price per project is set on every project of that company.
-                Fully paid sets received to that price. Partially paid keeps the current received amount.
+                Company Name matches the company. Deal value with GST, paid amount, and pending
+                amount are divided equally among the company’s projects. If the start and end dates
+                span more than one year, those amounts are also divided by the number of years.
               </p>
             </button>
           ) : null}
@@ -305,15 +308,17 @@ export function ErpPaymentsBulkUpdateModal({
               </div>
 
               <div className="overflow-x-auto rounded-lg border">
-                <table className="w-full min-w-[980px] text-left text-xs">
+                <table className="w-full min-w-[1080px] text-left text-xs">
                   <thead className="border-b bg-muted/30 text-[10px] uppercase tracking-wide text-muted-foreground">
                     <tr>
                       <th className="px-2 py-2">Row</th>
-                      <th className="px-2 py-2">Client</th>
-                      <th className="px-2 py-2">Project</th>
+                      <th className="px-2 py-2">Company</th>
                       <th className="px-2 py-2">Match</th>
-                      <th className="px-2 py-2">Price per project</th>
-                      <th className="px-2 py-2">Status</th>
+                      <th className="px-2 py-2">Years</th>
+                      <th className="px-2 py-2">Deal with GST / project</th>
+                      <th className="px-2 py-2">Paid / project</th>
+                      <th className="px-2 py-2">Pending / project</th>
+                      <th className="px-2 py-2">Next due / Renewal</th>
                       <th className="px-2 py-2">Result</th>
                     </tr>
                   </thead>
@@ -323,7 +328,6 @@ export function ErpPaymentsBulkUpdateModal({
                         <tr key={row.rowNumber} className="border-b align-top last:border-0">
                           <td className="px-2 py-2 tabular-nums">{row.rowNumber}</td>
                           <td className="px-2 py-2 font-medium">{row.client || "—"}</td>
-                          <td className="px-2 py-2">{row.projectName || "—"}</td>
                           <td className="px-2 py-2">
                             {row.action === "pick" || row.action === "update" ? (
                               <div className="grid gap-1">
@@ -352,10 +356,21 @@ export function ErpPaymentsBulkUpdateModal({
                               <span className="text-muted-foreground">—</span>
                             )}
                           </td>
+                          <td className="px-2 py-2 tabular-nums">{row.years ?? "—"}</td>
                           <td className="px-2 py-2 tabular-nums">
-                            {projectPrice(row) != null ? formatInr(projectPrice(row)!) : "—"}
+                            {row.projectDealWithGst != null ? formatInr(row.projectDealWithGst) : "—"}
                           </td>
-                          <td className="px-2 py-2">{row.paymentStatus ?? "—"}</td>
+                          <td className="px-2 py-2 tabular-nums">
+                            {row.projectPaidAmount != null ? formatInr(row.projectPaidAmount) : "—"}
+                          </td>
+                          <td className="px-2 py-2 tabular-nums">
+                            {row.projectPendingAmount != null ? formatInr(row.projectPendingAmount) : "—"}
+                          </td>
+                          <td className="px-2 py-2">
+                            {row.nextDueDate
+                              ? `${row.multiYear ? "Due" : "Renewal"} ${row.nextDueDate}`
+                              : "—"}
+                          </td>
                           <td className="px-2 py-2">
                             <span
                               className={cn(
