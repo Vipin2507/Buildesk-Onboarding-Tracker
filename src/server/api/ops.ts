@@ -26,6 +26,11 @@ import { getDb, getSqlite } from "@/server/db/client";
 import * as t from "@/server/db/schema";
 import { loadCompanies, loadProjects } from "@/server/api/mappers";
 import { isTicketOpen, mapTicket, mapTicketActivity } from "@/lib/tickets";
+import {
+  primaryAssigneeId,
+  serializeAssigneeIds,
+  ticketSupportAssigneeIds,
+} from "@/lib/ticket-assignees";
 import { automationLogToWire } from "@/lib/automation-log-sync";
 import type { TicketActivity } from "@/types";
 import type { AutomationChannel, AutomationLogWire, AutomationRule, AutomationTrigger } from "@/types/automation";
@@ -67,6 +72,7 @@ const ticketInput = z.object({
   description: z.string().optional(),
   sourceDesignTicketId: z.string().optional().nullable(),
   assignedUserId: z.string().optional().nullable(),
+  assignedUserIds: z.array(z.string()).optional(),
   actionTaken: z.string().optional(),
   backendAssigned: z.boolean().optional(),
   backendAssigneeId: z.string().optional().nullable(),
@@ -94,6 +100,23 @@ function addTicketActivity(
     .run();
 }
 
+function resolveSupportAssigneeIds(
+  input: { assignedUserIds?: string[] | null; assignedUserId?: string | null },
+  existing?: { assignedUserId?: string | null; assignedUserIdsJson?: string | null },
+) {
+  if (input.assignedUserIds !== undefined) {
+    return ticketSupportAssigneeIds({ assignedUserIds: input.assignedUserIds });
+  }
+  if (input.assignedUserId !== undefined) {
+    return input.assignedUserId ? [input.assignedUserId] : [];
+  }
+  return existing ? ticketSupportAssigneeIds(existing) : [];
+}
+
+function requireSupportAssignees(ids: string[]) {
+  for (const id of ids) requireTechDeskAssignee(id);
+}
+
 function nextSupportTicketId() {
   const rows = getDb().select({ id: t.tickets.id }).from(t.tickets).all();
   const used = new Set(rows.map((row) => row.id));
@@ -116,7 +139,7 @@ export const listTickets = createServerFn({ method: "GET" }).handler(async () =>
     .all()
     .map((row) => mapTicket(row as Record<string, unknown>));
   if (!isTechDeskExecutive(user)) return rows;
-  return rows.filter((ticket) => ticket.assignedUserId === user.id);
+  return rows.filter((ticket) => ticketSupportAssigneeIds(ticket).includes(user.id));
 });
 
 export const getTicket = createServerFn({ method: "GET" })
@@ -148,7 +171,7 @@ export const listTicketActivities = createServerFn({ method: "GET" })
           .select()
           .from(t.tickets)
           .all()
-          .filter((ticket) => ticket.assignedUserId === user.id)
+          .filter((ticket) => ticketSupportAssigneeIds(ticket).includes(user.id))
           .map((ticket) => ticket.id),
       );
       visible = visible.filter((row) => allowed.has(row.ticketId));
@@ -162,10 +185,13 @@ export const createTicket = createServerFn({ method: "POST" })
     const user = requirePermission("manageTickets");
     const now = nowIso();
     const { id: clientId, ...input } = data;
+    let assigneeIds = resolveSupportAssigneeIds(input);
     if (isTechDeskExecutive(user)) {
-      input.assignedUserId = user.id;
+      assigneeIds = ticketSupportAssigneeIds({ assignedUserIds: [user.id, ...assigneeIds] });
     }
-    requireTechDeskAssignee(input.assignedUserId);
+    requireSupportAssignees(assigneeIds);
+    input.assignedUserId = primaryAssigneeId(assigneeIds) ?? null;
+    input.assignedUserIds = assigneeIds;
     const requestedId = clientId?.trim();
     const idTaken = requestedId
       ? Boolean(getDb().select({ id: t.tickets.id }).from(t.tickets).where(eq(t.tickets.id, requestedId)).get())
@@ -190,6 +216,7 @@ export const createTicket = createServerFn({ method: "POST" })
       companyId: input.companyId || null,
       projectId: input.projectId || null,
       assignedUserId: input.assignedUserId || null,
+      assignedUserIdsJson: serializeAssigneeIds(assigneeIds),
       description: input.description ?? "",
       sourceDesignTicketId: input.sourceDesignTicketId || null,
       actionTaken: input.actionTaken ?? "",
@@ -215,7 +242,7 @@ export const createTicket = createServerFn({ method: "POST" })
       db.select().from(t.tickets).where(eq(t.tickets.id, id)).get()! as Record<string, unknown>,
     );
     void notifyTechDeskTicket({ ticket: saved, event: "created", actorUserId: user.id });
-    if (saved.assignedUserId) {
+    if (ticketSupportAssigneeIds(saved).length > 0) {
       void notifyTechDeskTicket({ ticket: saved, event: "assigned", actorUserId: user.id });
     }
     return saved;
@@ -237,8 +264,11 @@ export const updateTicket = createServerFn({ method: "POST" })
     if (!existing) throw new ApiError(404, "Ticket not found");
     assertTechDeskTicketAccess(user, existing);
     const { updateRemark, id: _ignoredId, ...requested } = data.patch;
-    if (requested.assignedUserId !== undefined) {
-      requireTechDeskAssignee(requested.assignedUserId || null);
+    const assigneeTouched =
+      requested.assignedUserIds !== undefined || requested.assignedUserId !== undefined;
+    const nextAssigneeIds = resolveSupportAssigneeIds(requested, existing);
+    if (assigneeTouched) {
+      requireSupportAssignees(nextAssigneeIds);
     }
     const now = nowIso();
     const etaChanged = requested.eta !== undefined && requested.eta !== existing.eta;
@@ -246,18 +276,17 @@ export const updateTicket = createServerFn({ method: "POST" })
       requested.backendAssigned === true && !existing.backendAssigned;
     const status = requested.status ?? existing.status;
     const isResolved = status === "Resolved" || status === "Closed";
+    const { assignedUserIds: _assignedUserIds, ...requestedColumns } = requested;
     const patch = {
-      ...requested,
+      ...requestedColumns,
       developerId:
         requested.developerId === undefined ? existing.developerId : requested.developerId || null,
       companyId:
         requested.companyId === undefined ? existing.companyId : requested.companyId || null,
       projectId:
         requested.projectId === undefined ? existing.projectId : requested.projectId || null,
-      assignedUserId:
-        requested.assignedUserId === undefined
-          ? existing.assignedUserId
-          : requested.assignedUserId || null,
+      assignedUserId: primaryAssigneeId(nextAssigneeIds) ?? null,
+      assignedUserIdsJson: serializeAssigneeIds(nextAssigneeIds),
       sourceDesignTicketId:
         requested.sourceDesignTicketId === undefined
           ? existing.sourceDesignTicketId
@@ -324,8 +353,9 @@ export const updateTicket = createServerFn({ method: "POST" })
     );
     const closed =
       (saved.status === "Resolved" || saved.status === "Closed") && existing.status !== saved.status;
-    const assigned =
-      Boolean(saved.assignedUserId) && saved.assignedUserId !== existing.assignedUserId;
+    const previousAssigneeIds = ticketSupportAssigneeIds(existing);
+    const savedAssigneeIds = ticketSupportAssigneeIds(saved);
+    const assigned = savedAssigneeIds.some((id) => !previousAssigneeIds.includes(id));
     const meaningful =
       closed ||
       assigned ||
@@ -337,6 +367,7 @@ export const updateTicket = createServerFn({ method: "POST" })
         event: closed ? "closed" : assigned ? "assigned" : "updated",
         actorUserId: user.id,
         previousAssigneeId: existing.assignedUserId ?? undefined,
+        previousAssigneeIds,
       });
     }
     return saved;

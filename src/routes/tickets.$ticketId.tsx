@@ -25,7 +25,9 @@ import {
 import { PageWrap } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { EntityNotFound } from "@/components/empty-state";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { getDesignTicket } from "@/lib/api";
+import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
 import { formatDate } from "@/lib/utils";
 import {
   useCompanyStore,
@@ -39,8 +41,6 @@ import {
   DESIGN_TICKET_PRIORITY_LABEL,
   DESIGN_TICKET_STATUS_LABEL,
 } from "@/types/design-ticket";
-
-const UNASSIGNED = "__unassigned__";
 
 export const Route = createFileRoute("/tickets/$ticketId")({
   component: InternalTicketDetail,
@@ -117,11 +117,6 @@ function InternalTicketDetail() {
     label: DESIGN_TICKET_PRIORITY_LABEL[p],
   }));
 
-  const assigneeSelectOptions = [
-    { value: UNASSIGNED, label: "Unassigned" },
-    ...assigneeOptions.map((o) => ({ value: o.id, label: o.name })),
-  ];
-
   return (
     <PageWrap>
       <InternalTicketsNav />
@@ -194,16 +189,18 @@ function InternalTicketDetail() {
               options={priorityOptions}
             />
           </DesignTicketFilterField>
-          <DesignTicketFilterField label="Assignee" className="sm:col-span-2 lg:col-span-1">
-            <DesignTicketSelect
-              value={ticket.assigneeId ?? UNASSIGNED}
-              onChange={(value) => {
-                const id = value === UNASSIGNED ? undefined : value;
-                const name = assigneeOptions.find((o) => o.id === id)?.name ?? "Unassigned";
-                assignTicket(ticketId, id, name, actorName);
-                toast.success("Assignee updated");
+          <DesignTicketFilterField label="Assignees" className="sm:col-span-2 lg:col-span-1">
+            <MultiAssigneeSelect
+              users={assigneeOptions}
+              value={designTicketAssigneeIds(ticket)}
+              placeholder="Unassigned"
+              onChange={(ids) => {
+                const name =
+                  formatAssigneeNames(ids, (id) => assigneeOptions.find((o) => o.id === id)?.name) ||
+                  "Unassigned";
+                assignTicket(ticketId, ids[0], name, actorName, ids);
+                toast.success("Assignees updated");
               }}
-              options={assigneeSelectOptions}
             />
           </DesignTicketFilterField>
           <div className="sm:col-span-2 lg:col-span-3">

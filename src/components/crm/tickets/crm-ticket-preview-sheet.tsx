@@ -29,7 +29,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { resolveAssigneeLabel } from "@/lib/managers";
+import { resolveAssigneeName } from "@/lib/managers";
+import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { cn, formatDate } from "@/lib/utils";
 import { useEmployeeStore, useUserStore } from "@/stores";
 import { useDesignTicketStore } from "@/stores/useDesignTicketStore";
@@ -38,8 +40,6 @@ import {
   DESIGN_TICKET_PRIORITY_LABEL,
   DESIGN_TICKET_STATUS_LABEL,
 } from "@/types/design-ticket";
-
-const UNASSIGNED = "__unassigned__";
 
 type PreviewTicket = DesignTicket & {
   accountName: string;
@@ -71,7 +71,7 @@ export function CrmTicketPreviewSheet({
   const [noteOpen, setNoteOpen] = useState(false);
   const [draftStatus, setDraftStatus] = useState<DesignTicketStatus>("open");
   const [draftPriority, setDraftPriority] = useState<DesignTicketPriority>("medium");
-  const [draftAssignee, setDraftAssignee] = useState("");
+  const [draftAssignees, setDraftAssignees] = useState<string[]>([]);
 
   const assigneeOptions = useMemo(() => {
     const fromUsers = users
@@ -79,11 +79,10 @@ export function CrmTicketPreviewSheet({
       .map((u) => ({ id: u.id, name: u.name }));
     const fromEmployees = employees.map((e) => ({ id: e.id, name: e.name }));
     const seen = new Set(fromUsers.map((u) => u.id));
-    const people = [
+    return [
       ...fromUsers,
       ...fromEmployees.filter((e) => !seen.has(e.id)),
     ].sort((a, b) => a.name.localeCompare(b.name));
-    return [{ id: UNASSIGNED, name: "Unassigned" }, ...people];
   }, [users, employees]);
 
   const liveTicket = useDesignTicketStore((s) =>
@@ -103,12 +102,15 @@ export function CrmTicketPreviewSheet({
     if (!current || !open) return;
     setDraftStatus(current.status);
     setDraftPriority(current.priority);
-    setDraftAssignee(current.assigneeId || UNASSIGNED);
+    setDraftAssignees(designTicketAssigneeIds(current));
     setNote("");
     setNoteOpen(false);
-  }, [current?.id, open, current?.status, current?.priority, current?.assigneeId]);
+  }, [current?.id, open, current?.status, current?.priority, current?.assigneeId, current?.assigneeIds]);
 
-  const assigneeName = resolveAssigneeLabel(current?.assigneeId, users, employees);
+  const assigneeName =
+    formatAssigneeNames(designTicketAssigneeIds(current ?? {}), (id) =>
+      resolveAssigneeName(id, users, employees),
+    ) || "Unassigned";
   const daysOpen = current ? daysOpenForTicket(current) : 0;
   const aging = current ? isTicketAging(current, daysOpen) : false;
   const categoryStyle = ticketCategoryStyle(current?.category);
@@ -138,11 +140,15 @@ export function CrmTicketPreviewSheet({
       updatePriority(current.id, draftPriority, actorName);
       changed = true;
     }
-    const nextAssignee = draftAssignee === UNASSIGNED ? undefined : draftAssignee;
-    if (nextAssignee !== (current.assigneeId || undefined)) {
+    const currentAssignees = designTicketAssigneeIds(current);
+    const assigneesChanged =
+      draftAssignees.length !== currentAssignees.length ||
+      draftAssignees.some((id, index) => id !== currentAssignees[index]);
+    if (assigneesChanged) {
       const name =
-        assigneeOptions.find((o) => o.id === (nextAssignee ?? UNASSIGNED))?.name ?? "Unassigned";
-      assignTicket(current.id, nextAssignee, name, actorName);
+        formatAssigneeNames(draftAssignees, (id) => assigneeOptions.find((o) => o.id === id)?.name) ||
+        "Unassigned";
+      assignTicket(current.id, draftAssignees[0], name, actorName, draftAssignees);
       changed = true;
     }
     if (changed) toast.success("Ticket updated");
@@ -310,15 +316,13 @@ export function CrmTicketPreviewSheet({
                     />
                   </label>
                   <label className="space-y-1 text-[11px]">
-                    <span className="font-medium text-muted-foreground">Assignee</span>
-                    <DesignTicketSelect
-                      compact
-                      value={draftAssignee}
-                      onChange={setDraftAssignee}
-                      options={assigneeOptions.map((o) => ({
-                        value: o.id,
-                        label: o.name,
-                      }))}
+                    <span className="font-medium text-muted-foreground">Assignees</span>
+                    <MultiAssigneeSelect
+                      users={assigneeOptions}
+                      value={draftAssignees}
+                      onChange={setDraftAssignees}
+                      placeholder="Unassigned"
+                      modal
                     />
                   </label>
                   <label className="space-y-1 text-[11px]">
@@ -413,7 +417,7 @@ export function CrmTicketPreviewSheet({
                       toast.message(`Could not match Support 1 (${support})`);
                       return;
                     }
-                    setDraftAssignee(match.id);
+                    setDraftAssignees([match.id]);
                     toast.success(`Ready to assign ${match.name}`);
                   }}
                 >

@@ -636,7 +636,14 @@ export function buildCrmActivityFeed(input: {
     if (!input.accountIds.has(t.companyId)) continue;
     const account = accountById.get(t.companyId);
     const accountName = nameById.get(t.companyId) ?? "Account";
-    const owner = userName(t.assignedUserId ?? t.developerId, userNameById);
+    const ownerIds = t.assignedUserIds?.length
+      ? t.assignedUserIds
+      : t.assignedUserId
+        ? [t.assignedUserId]
+        : t.developerId
+          ? [t.developerId]
+          : [];
+    const owner = ownerIds.map((id) => userName(id, userNameById)).filter(Boolean).join(", ");
     events.push(
       withAccountContext(
         {

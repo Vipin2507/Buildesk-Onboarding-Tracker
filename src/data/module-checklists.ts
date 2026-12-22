@@ -57,6 +57,7 @@ export type MasterChecklistCatalogItem = {
   enabled?: boolean;
   order?: number;
   yesNo?: boolean;
+  common?: boolean;
 };
 
 export function isYesNoChecklistItem(
@@ -66,6 +67,20 @@ export function isYesNoChecklistItem(
 ) {
   return catalog.some(
     (item) => item.sectionKey === section && item.label === label && item.yesNo === true,
+  );
+}
+
+export function isCommonChecklistItem(
+  catalog: readonly MasterChecklistCatalogItem[],
+  section: string,
+  label: string,
+) {
+  return catalog.some(
+    (item) =>
+      item.sectionKey === section &&
+      item.label === label &&
+      item.common === true &&
+      item.enabled !== false,
   );
 }
 

@@ -23,6 +23,8 @@ import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
 import { isTechDeskAssignee, isTechDeskUser } from "@/lib/product-scope";
+import { formatAssigneeNames, ticketHasAssignee, ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import {
@@ -75,14 +77,19 @@ export function SupportTicketDetailPage({
   const account = accounts.find((row) => row.id === ticket?.companyId);
   const project = projects.find((row) => row.id === ticket?.projectId);
   const developer = employees.find((row) => row.id === ticket?.developerId);
-  const owner = users.find((user) => user.id === ticket?.assignedUserId);
+  const assignedIds = ticketSupportAssigneeIds(ticket ?? {});
+  const owner = users.find((user) => user.id === assignedIds[0]);
+  const ownerLabel = formatAssigneeNames(assignedIds, (id) => users.find((user) => user.id === id)?.name);
   const companyProjects = useMemo(
     () => projects.filter((row) => row.companyId === ticket?.companyId),
     [projects, ticket?.companyId],
   );
   const assignees = useMemo(
-    () => users.filter((user) => isTechDeskAssignee(user) || user.id === ticket?.assignedUserId),
-    [users, ticket?.assignedUserId],
+    () =>
+      users.filter(
+        (user) => isTechDeskAssignee(user) || assignedIds.includes(user.id),
+      ),
+    [users, ticket?.assignedUserId, ticket?.assignedUserIds],
   );
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -127,7 +134,7 @@ export function SupportTicketDetailPage({
   const missing =
     !ticket ||
     (desk === "crm" && !isCrmTicket(ticket)) ||
-    (desk === "tech" && isTechDeskUser(currentUser) && ticket.assignedUserId !== currentUser?.id);
+    (desk === "tech" && isTechDeskUser(currentUser) && !ticketHasAssignee(ticket, currentUser?.id));
 
   if (loading) return <DetailPageSkeleton />;
   if (missing) {
@@ -604,30 +611,27 @@ export function SupportTicketDetailPage({
                   ))}
                 </select>
               </MetaRow>
-              <MetaRow label="Assigned executive">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#009bff]/10 text-[10px] font-bold text-[#009bff]">
+              <MetaRow label="Assigned executives">
+                <div className="flex items-start gap-2">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#009bff]/10 text-[10px] font-bold text-[#009bff]">
                     {initials(owner?.name ?? "—")}
                   </span>
-                  <select
-                    value={ticket.assignedUserId ?? ""}
+                  <MultiAssigneeSelect
+                    users={assignees}
+                    value={assignedIds}
                     disabled={!canManageTickets}
-                    onChange={(event) =>
+                    placeholder="Unassigned"
+                    onChange={(ids) =>
                       patchTicket(
-                        { assignedUserId: event.target.value || undefined },
-                        event.target.value ? "Assignee updated" : "Ticket unassigned",
+                        { assignedUserIds: ids, assignedUserId: ids[0] },
+                        ids.length ? "Assignees updated" : "Ticket unassigned",
                       )
                     }
-                    className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] font-semibold dark:border-slate-800 dark:bg-[#08101e]"
-                  >
-                    <option value="">Unassigned</option>
-                    {assignees.map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
+                {ownerLabel ? (
+                  <p className="mt-1 text-[11px] text-slate-500">{ownerLabel}</p>
+                ) : null}
               </MetaRow>
               {desk === "tech" ? (
                 <MetaRow label="Source">{crmTicket ? "CRM" : "ERP"}</MetaRow>

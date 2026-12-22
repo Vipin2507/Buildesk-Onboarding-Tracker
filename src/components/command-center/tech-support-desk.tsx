@@ -46,6 +46,12 @@ import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
 import { isTechDeskAssignee, isTechDeskUser } from "@/lib/product-scope";
+import {
+  formatAssigneeNames,
+  ticketHasAssignee,
+  ticketSupportAssigneeIds,
+} from "@/lib/ticket-assignees";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { isTicketOpen } from "@/lib/tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 import { cn, formatDate } from "@/lib/utils";
@@ -246,7 +252,7 @@ function TechSupportDeskPage() {
 
   const tickets = useMemo(() => {
     if (!isTechDeskUser(currentUser)) return allTickets;
-    return allTickets.filter((ticket) => ticket.assignedUserId === currentUser?.id);
+    return allTickets.filter((ticket) => ticketHasAssignee(ticket, currentUser?.id));
   }, [allTickets, currentUser]);
   const techUsers = useMemo(
     () => users.filter((user) => isTechDeskAssignee(user)),
@@ -282,8 +288,13 @@ function TechSupportDeskPage() {
       if (!matchesKpi(ticket, kpiFilter)) return false;
       if (typeFilter !== "all" && ticket.type !== typeFilter) return false;
       if (priorityFilter !== "all" && ticket.priority !== priorityFilter) return false;
-      if (assigneeFilter === "unassigned" && ticket.assignedUserId) return false;
-      if (assigneeFilter !== "all" && assigneeFilter !== "unassigned" && ticket.assignedUserId !== assigneeFilter) {
+      const assigneeIds = ticketSupportAssigneeIds(ticket);
+      if (assigneeFilter === "unassigned" && assigneeIds.length > 0) return false;
+      if (
+        assigneeFilter !== "all" &&
+        assigneeFilter !== "unassigned" &&
+        !assigneeIds.includes(assigneeFilter)
+      ) {
         return false;
       }
       if (!q) return true;
@@ -304,7 +315,7 @@ function TechSupportDeskPage() {
           ...ticket,
           sourceLabel: isCrmTicket(ticket) ? "CRM" : "ERP",
           clientLabel: clientName(ticket),
-          assigneeName: userName(ticket.assignedUserId),
+          assigneeName: formatAssigneeNames(ticketSupportAssigneeIds(ticket), userName),
           daysOpen: supportDaysOpen(
             ticket.raisedOn,
             closed ? ticket.resolutionAt || ticket.updatedAt : undefined,
@@ -379,6 +390,7 @@ function TechSupportDeskPage() {
       eta: today,
       developerId: currentUser?.id ?? "",
       assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
+      assignedUserIds: currentUser?.techDesk && currentUser.id ? [currentUser.id] : undefined,
     });
     const ticket = await waitForCreatedTicket(draft.id);
     if (!ticket) {
@@ -654,29 +666,18 @@ function TechSupportDeskPage() {
                   header: "Assignee",
                   sortable: true,
                   render: (ticket) => (
-                    <div onClick={(event) => event.stopPropagation()}>
-                      <select
-                        className="h-7 max-w-[9rem] rounded-md border bg-background px-1.5 text-[11px]"
-                        value={ticket.assignedUserId ?? ""}
-                        onChange={(event) =>
-                          updateTicket(ticket.id, { assignedUserId: event.target.value || undefined })
+                    <div className="min-w-[10rem]" onClick={(event) => event.stopPropagation()}>
+                      <MultiAssigneeSelect
+                        users={techUsers}
+                        value={ticketSupportAssigneeIds(ticket)}
+                        placeholder="Unassigned"
+                        onChange={(ids) =>
+                          updateTicket(ticket.id, {
+                            assignedUserIds: ids,
+                            assignedUserId: ids[0],
+                          })
                         }
-                      >
-                        <option value="">Unassigned</option>
-                        {techUsers.map((user) => (
-                          <option key={user.id} value={user.id}>
-                            {user.name}
-                          </option>
-                        ))}
-                      </select>
-                      {ticket.assigneeName ? (
-                        <div className="mt-1 flex items-center gap-1.5">
-                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/15 text-[8px] font-semibold text-primary">
-                            {personInitials(ticket.assigneeName)}
-                          </span>
-                          {twoLinePersonName(ticket.assigneeName)}
-                        </div>
-                      ) : null}
+                      />
                     </div>
                   ),
                 },

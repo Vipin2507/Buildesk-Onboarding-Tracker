@@ -1,3 +1,4 @@
+import { ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import type { Ticket, TicketActivity, TicketPriority, TicketStatus, TicketType } from "@/types";
 
 const CLOSED_STATUSES = new Set<TicketStatus>(["Resolved", "Closed", "Released"]);
@@ -30,7 +31,14 @@ export function mapTicket(row: Record<string, unknown>): Ticket {
     projectId: String(row.projectId ?? ""),
     description: String(row.description ?? ""),
     sourceDesignTicketId: (row.sourceDesignTicketId as string | null | undefined) || undefined,
-    assignedUserId: (row.assignedUserId as string | null | undefined) || undefined,
+    assignedUserId: ticketSupportAssigneeIds({
+      assignedUserId: (row.assignedUserId as string | null | undefined) || undefined,
+      assignedUserIdsJson: (row.assignedUserIdsJson as string | null | undefined) || undefined,
+    })[0],
+    assignedUserIds: ticketSupportAssigneeIds({
+      assignedUserId: (row.assignedUserId as string | null | undefined) || undefined,
+      assignedUserIdsJson: (row.assignedUserIdsJson as string | null | undefined) || undefined,
+    }),
     actionTaken: String(row.actionTaken ?? ""),
     backendAssigned: Boolean(row.backendAssigned),
     backendAssigneeId: (row.backendAssigneeId as string | null | undefined) || undefined,

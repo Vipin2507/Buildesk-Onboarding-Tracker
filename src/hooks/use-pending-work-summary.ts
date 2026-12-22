@@ -46,7 +46,7 @@ export function buildPendingWorkItems(input: {
       kind: "ticket",
       title: ticket.title,
       subtitle: `${ticket.status} · ${company?.name ?? "Unknown company"}`,
-      assigneeUserId: ticket.assignedUserId,
+      assigneeUserId: ticket.assignedUserIds?.[0] ?? ticket.assignedUserId,
       dueDate: ticket.eta || undefined,
       href: `/support/${ticket.id}`,
       companyId: ticket.companyId,

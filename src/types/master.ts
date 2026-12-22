@@ -54,6 +54,8 @@ export type MasterChecklistItemDef = Timestamps & {
   order: number;
   /** When true, project checklists use a Yes/No value instead of Collected → Uploaded → Live. */
   yesNo?: boolean;
+  /** When true, this line is completed once for the company and applied to every project. */
+  common?: boolean;
 };
 
 export type MasterTemplateDef = Timestamps & {

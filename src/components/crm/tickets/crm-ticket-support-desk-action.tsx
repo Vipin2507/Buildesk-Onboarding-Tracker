@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { EntityFormModal } from "@/components/entity-form-modal";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { Button } from "@/components/ui/button";
 import { listTechDeskAssignees } from "@/lib/api";
 import { isCrmTicket } from "@/lib/crm-tickets";
@@ -37,7 +38,7 @@ export function CrmTicketSupportDeskAction({
   const users = useUserStore((s) => s.users);
   const [busy, setBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [assigneeId, setAssigneeId] = useState("");
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [remoteAssignees, setRemoteAssignees] = useState<TechAssigneeOption[]>([]);
 
   const storeAssignees = useMemo(
@@ -81,13 +82,13 @@ export function CrmTicketSupportDeskAction({
   }
 
   async function confirmAdd() {
-    if (!assigneeId) {
-      toast.error("Choose a tech executive");
+    if (assigneeIds.length === 0) {
+      toast.error("Choose at least one tech executive");
       return;
     }
     setBusy(true);
     try {
-      const result = await linkToSupportDesk(ticket.id, actorName, assigneeId);
+      const result = await linkToSupportDesk(ticket.id, actorName, assigneeIds);
       if (!result) {
         toast.error("Could not add to Support Desk");
         return;
@@ -131,7 +132,7 @@ export function CrmTicketSupportDeskAction({
         )}
         disabled={busy}
         onClick={() => {
-          setAssigneeId("");
+          setAssigneeIds([]);
           setPickerOpen(true);
         }}
       >
@@ -143,23 +144,20 @@ export function CrmTicketSupportDeskAction({
         onOpenChange={setPickerOpen}
         title="Add to Support Desk"
         submitLabel={busy ? "Adding…" : "Add to Support Desk"}
-        submitDisabled={busy || !assigneeId}
+        submitDisabled={busy || assigneeIds.length === 0}
         onSubmit={confirmAdd}
       >
         <label className="text-xs font-medium">
-          Tech executive
-          <select
-            className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm"
-            value={assigneeId}
-            onChange={(event) => setAssigneeId(event.target.value)}
-          >
-            <option value="">Select a tech executive</option>
-            {assignees.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name}
-              </option>
-            ))}
-          </select>
+          Tech executives
+          <div className="mt-1">
+            <MultiAssigneeSelect
+              users={assignees}
+              value={assigneeIds}
+              onChange={setAssigneeIds}
+              placeholder="Select tech executives"
+              modal
+            />
+          </div>
         </label>
         {assignees.length === 0 ? (
           <p className="text-xs text-muted-foreground">

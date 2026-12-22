@@ -7,6 +7,10 @@ import {
   ensureOptedModuleChecklistsForProject,
   isPostSalesTemplateSection,
   persistMasterChecklistYesNo,
+  isCommonCatalogItem,
+  inheritCommonChecklistStateForProject,
+  copyCommonChecklistStateFromProject,
+  ensureModuleChecklistsForCompany,
 } from "@/server/lib/checklist-template";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -108,6 +112,7 @@ export const listChecklist = createServerFn({ method: "GET" })
       }
     }
     ensureOptedModuleChecklistsForProject(data.projectId);
+    inheritCommonChecklistStateForProject(data.projectId);
     rows = db
       .select()
       .from(t.onboardingChecklistItems)
@@ -135,6 +140,12 @@ export const listChecklist = createServerFn({ method: "GET" })
           .run();
       }
     }
+    rows = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(eq(t.onboardingChecklistItems.projectId, data.projectId))
+      .all();
+    inheritCommonChecklistStateForProject(data.projectId);
     rows = db
       .select()
       .from(t.onboardingChecklistItems)
@@ -416,6 +427,7 @@ export const completeProjectChecklist = createServerFn({ method: "POST" })
         .where(eq(t.onboardingChecklistItems.id, row.id))
         .run();
     }
+    copyCommonChecklistStateFromProject(data.projectId);
     logActivity({
       who: user.name,
       what: "Completed all onboarding checklist items",
@@ -423,6 +435,160 @@ export const completeProjectChecklist = createServerFn({ method: "POST" })
       projectId: data.projectId,
     });
     return { ok: true as const, count: rows.filter((r) => !r.notApplicable).length };
+  });
+
+const commonChecklistAction = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("toggle"),
+    phase: z.enum(["collected", "uploaded", "live"]),
+    at: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal("yesNo"),
+    yes: z.boolean(),
+    at: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal("phaseDate"),
+    phase: z.enum(["collected", "uploaded", "live"]),
+    at: z.string().min(1),
+  }),
+  z.object({
+    action: z.literal("notApplicable"),
+    notApplicable: z.boolean(),
+  }),
+]);
+
+export const syncCommonChecklist = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        companyId: z.string().min(1),
+        section: z.string().min(1),
+        label: z.string().min(1),
+        change: commonChecklistAction,
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requireUser();
+    if (!isCommonCatalogItem(data.section, data.label)) {
+      throw new ApiError(400, "This checklist line is not marked common in Masters");
+    }
+    const db = getDb();
+    ensureModuleChecklistsForCompany(data.companyId);
+    const projects = db
+      .select()
+      .from(t.projects)
+      .where(eq(t.projects.companyId, data.companyId))
+      .all();
+    if (projects.length === 0) throw new ApiError(400, "Add a project before completing common steps");
+    for (const project of projects) {
+      ensureDefaultChecklist(project.id);
+      inheritCommonChecklistStateForProject(project.id);
+    }
+    const projectIds = new Set(projects.map((project) => project.id));
+    const rows = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.section, data.section),
+          eq(t.onboardingChecklistItems.label, data.label),
+        ),
+      )
+      .all()
+      .filter((row) => projectIds.has(row.projectId));
+    if (rows.length === 0) throw new ApiError(404, "Checklist item not found");
+    const mappedRows = rows.map(mapChecklist);
+    const applicable = mappedRows.filter((row) => !row.notApplicable);
+    const representative =
+      applicable.length === 0
+        ? { ...mappedRows[0]!, notApplicable: true, collected: false, uploaded: false, live: false }
+        : {
+            ...mappedRows[0]!,
+            notApplicable: false,
+            collected: applicable.every((row) => row.collected),
+            uploaded: applicable.every((row) => row.uploaded),
+            live: applicable.every((row) => row.live),
+            collectedAt: applicable.every((row) => row.collected)
+              ? applicable.map((row) => row.collectedAt).filter(Boolean).sort().at(-1)
+              : undefined,
+            uploadedAt: applicable.every((row) => row.uploaded)
+              ? applicable.map((row) => row.uploadedAt).filter(Boolean).sort().at(-1)
+              : undefined,
+            liveAt: applicable.every((row) => row.live)
+              ? applicable.map((row) => row.liveAt).filter(Boolean).sort().at(-1)
+              : undefined,
+          };
+    let next = representative;
+    if (data.change.action === "toggle") {
+      const phase = data.change.phase as ChecklistPhase;
+      const applied = representative[phase]
+        ? data.change.at
+          ? applyChecklistPhaseDate(representative, phase, data.change.at)
+          : applyChecklistPhaseToggle(representative, phase)
+        : applyChecklistPhaseToggle(representative, phase, data.change.at);
+      if (!applied) throw new ApiError(400, "Complete prior phases first (Collected → Uploaded → Live)");
+      next = applied;
+    } else if (data.change.action === "yesNo") {
+      const applied = applyChecklistYesNo(representative, data.change.yes, data.change.at);
+      if (!applied) throw new ApiError(400, "Checklist item is already in that state");
+      next = applied;
+    } else if (data.change.action === "phaseDate") {
+      if (!representative[data.change.phase]) {
+        throw new ApiError(400, "Complete this phase before changing its date");
+      }
+      const applied = applyChecklistPhaseDate(representative, data.change.phase, data.change.at);
+      if (!applied) throw new ApiError(400, "Could not update this phase date");
+      next = applied;
+    } else if (data.change.notApplicable) {
+      next = {
+        ...representative,
+        notApplicable: true,
+        collected: false,
+        uploaded: false,
+        live: false,
+        collectedAt: undefined,
+        uploadedAt: undefined,
+        liveAt: undefined,
+      };
+    } else {
+      next = { ...representative, notApplicable: false };
+    }
+    const now = nowIso();
+    for (const row of rows) {
+      db.update(t.onboardingChecklistItems)
+        .set({
+          collected: next.collected,
+          uploaded: next.uploaded,
+          live: next.live,
+          collectedAt: next.collectedAt ?? null,
+          uploadedAt: next.uploadedAt ?? null,
+          liveAt: next.liveAt ?? null,
+          notApplicable: next.notApplicable ?? false,
+          updatedAt: now,
+        })
+        .where(eq(t.onboardingChecklistItems.id, row.id))
+        .run();
+    }
+    logActivity({
+      who: user.name,
+      what: `Updated common checklist line "${data.label}" for every project`,
+      kind: "info",
+    });
+    return db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.section, data.section),
+          eq(t.onboardingChecklistItems.label, data.label),
+        ),
+      )
+      .all()
+      .filter((row) => projectIds.has(row.projectId))
+      .map(mapChecklist);
   });
 
 export const setChecklistNotApplicable = createServerFn({ method: "POST" })

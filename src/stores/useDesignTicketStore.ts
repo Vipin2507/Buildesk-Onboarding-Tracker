@@ -19,6 +19,7 @@ import {
   updateDesignTicketStatus,
 } from "@/lib/api";
 import { CRM_TICKET_PROJECT_ID } from "@/lib/crm-tickets";
+import { designTicketAssigneeIds, primaryAssigneeId } from "@/lib/ticket-assignees";
 import {
   designCategoryToSupportType,
   designPriorityToSupportPriority,
@@ -54,6 +55,7 @@ export type CreateDesignTicketInput = {
   priority?: DesignTicketPriority;
   /** Pass empty string for unassigned; omit to let server default to Support 1. */
   assigneeId?: string;
+  assigneeIds?: string[];
   createdBy: { type: "client" | "team"; name: string };
   attachments?: DesignTicketAttachment[];
 };
@@ -106,13 +108,14 @@ type DesignTicketState = {
     assigneeId: string | undefined,
     assigneeName: string,
     actorName: string,
+    assigneeIds?: string[],
   ) => void;
   updatePriority: (ticketId: string, priority: DesignTicketPriority, actorName: string) => void;
   /** Clone this tracking ticket into Support Desk and link both sides. */
   linkToSupportDesk: (
     ticketId: string,
     actorName: string,
-    assignedUserId: string,
+    assignedUserIds: string[],
   ) => Promise<{ supportTicketId: string; alreadyLinked: boolean } | null>;
   deleteTicket: (ticketId: string) => void;
   getById: (id: string) => DesignTicket | undefined;
@@ -224,6 +227,7 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
           category: input.category,
           priority: input.priority ?? "medium",
           assigneeId: input.assigneeId,
+          assigneeIds: input.assigneeIds,
           createdBy: { type: "team", name: actorName },
           attachments: input.attachments,
         },
@@ -333,10 +337,11 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
       if (updated) syncLinkedSupportTicketStatus(updated, status);
     },
 
-    linkToSupportDesk: async (ticketId, actorName, assignedUserId) => {
+    linkToSupportDesk: async (ticketId, actorName, assignedUserIds) => {
       const design = get().getById(ticketId);
       if (!design) return null;
-      if (!assignedUserId) return null;
+      const supportAssigneeIds = assignedUserIds.map((id) => id.trim()).filter(Boolean);
+      if (supportAssigneeIds.length === 0) return null;
 
       if (design.supportTicketId) {
         return { supportTicketId: design.supportTicketId, alreadyLinked: true };
@@ -362,11 +367,12 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
         status: designStatusToSupportStatus(design.status),
         raisedOn: today,
         eta: "",
-        developerId: design.assigneeId ?? "",
+        developerId: designTicketAssigneeIds(design)[0] ?? "",
         companyId: design.companyId,
         projectId: isCrm ? CRM_TICKET_PROJECT_ID : "",
         description,
-        assignedUserId,
+        assignedUserId: supportAssigneeIds[0],
+        assignedUserIds: supportAssigneeIds,
         sourceDesignTicketId: design.id,
         resolutionStatus:
           design.status === "resolved" || design.status === "closed" ? "Resolved" : "Not Resolved",
@@ -404,17 +410,23 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
       return { supportTicketId: supportTicket.id, alreadyLinked: false };
     },
 
-    assignTicket: (ticketId, assigneeId, assigneeName, actorName) => {
+    assignTicket: (ticketId, assigneeId, assigneeName, actorName, assigneeIds) => {
       const prev = get().getById(ticketId);
       if (!prev) return;
-      const label = assigneeId ? assigneeName : "Unassigned";
+      const ids =
+        assigneeIds !== undefined
+          ? designTicketAssigneeIds({ assigneeIds })
+          : designTicketAssigneeIds({ assigneeId });
+      const primary = primaryAssigneeId(ids);
+      const label = ids.length ? assigneeName : "Unassigned";
       const log = systemMessage(ticketId, `Assignee set to ${label} by ${actorName}`);
       set((s) => ({
         tickets: s.tickets.map((t) =>
           t.id === ticketId
             ? touch({
                 ...t,
-                assigneeId,
+                assigneeId: primary,
+                assigneeIds: ids,
                 messages: [...t.messages, log],
               })
             : t,
@@ -422,7 +434,7 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
       }));
       serverSync("design ticket assignee", () =>
         assignDesignTicket({
-          data: { ticketId, assigneeId, assigneeName, actorName },
+          data: { ticketId, assigneeId: primary, assigneeIds: ids, assigneeName: label, actorName },
         }).then((ticket) => get().mergeTicket(ticket)),
       );
     },

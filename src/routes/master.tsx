@@ -1405,7 +1405,7 @@ function ChecklistPanel() {
     <div className="space-y-4">
       <SectionHead
         title="Checklist catalog"
-        description="These steps are the live checklists. Labor and Construction start as a copy of Vendor. Convert a line to Yes/No when it does not need Collected, Uploaded, and Live. Fully live items stay Yes and keep their live date."
+        description="These steps are the live checklists. Labor and Construction start as a copy of Vendor. Convert a line to Yes/No when it does not need Collected, Uploaded, and Live. Mark a line Common when it is done once for the company and should complete on every project."
       />
       {modules.map((module) => (
         <div key={module.id} className="space-y-2">
@@ -1441,6 +1441,7 @@ function ChecklistPanel() {
                     <li key={item.id} className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5 text-xs">
                       <span className="flex-1">{item.label}</span>
                       <Pill tone={item.yesNo ? "info" : "muted"}>{item.yesNo ? "Yes/No" : "Phases"}</Pill>
+                      {item.common ? <Pill tone="accent">Common</Pill> : null}
                       <Button
                         size="sm"
                         variant="outline"
@@ -1470,6 +1471,30 @@ function ChecklistPanel() {
                         }}
                       >
                         {item.yesNo ? "Use phases" : "Yes/No"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() => {
+                          const nextCommon = !item.common;
+                          updateChecklistItem(item.id, { common: nextCommon });
+                          void persistChecklistCatalog()
+                            .then(() =>
+                              toast.success(
+                                nextCommon
+                                  ? "Marked common for every project"
+                                  : "Common flag removed",
+                              ),
+                            )
+                            .catch((err) =>
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not save checklist catalog",
+                              ),
+                            );
+                        }}
+                      >
+                        {item.common ? "Per project" : "Common"}
                       </Button>
                       <MasterToggle
                         enabled={item.enabled}

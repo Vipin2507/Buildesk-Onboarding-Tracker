@@ -9,7 +9,7 @@ import { EntityNotFound } from "@/components/empty-state";
 import { PageWrap } from "@/components/page-header";
 import { ProgressBar } from "@/components/progress-bar";
 import { Button } from "@/components/ui/button";
-import { isYesNoChecklistItem, resolveModuleChecklist, type ModuleChecklistKey } from "@/data/module-checklists";
+import { isCommonChecklistItem, isYesNoChecklistItem, resolveModuleChecklist, type ModuleChecklistKey } from "@/data/module-checklists";
 import {
   calcChecklistProgress,
   canToggleChecklistPhase,
@@ -285,6 +285,11 @@ export function ModuleProjectChecklist({
                       <div className="flex items-start justify-between gap-2">
                         <div className={cn("text-sm font-medium", na && "text-muted-foreground line-through")}>
                           {item.label}
+                          {isCommonChecklistItem(catalog, item.section, item.label) ? (
+                            <span className="ml-2 inline-flex align-middle rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                              Common
+                            </span>
+                          ) : null}
                         </div>
                         <button
                           type="button"
@@ -372,6 +377,11 @@ export function ModuleProjectChecklist({
                         <tr key={item.id} className={cn("border-t", na && "bg-muted/20")}>
                           <td className={cn("px-3 py-2 font-medium", na && "text-muted-foreground line-through")}>
                             {item.label}
+                            {isCommonChecklistItem(catalog, item.section, item.label) ? (
+                              <span className="ml-2 inline-flex align-middle rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                                Common
+                              </span>
+                            ) : null}
                           </td>
                           {isYesNoChecklistItem(catalog, item.section, item.label) ? (
                             <td colSpan={3} className="px-2 py-2 align-middle">

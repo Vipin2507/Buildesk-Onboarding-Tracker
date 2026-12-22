@@ -33,7 +33,9 @@ import {
 import { EntityNotFound } from "@/components/empty-state";
 import { PageWrap } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { getDesignTicket } from "@/lib/api";
+import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
 import { crmAccountName, isCrmDesignTicket } from "@/lib/crm-tickets";
 import { cn, formatDate } from "@/lib/utils";
 import {
@@ -48,8 +50,6 @@ import {
   DESIGN_TICKET_PRIORITY_LABEL,
   DESIGN_TICKET_STATUS_LABEL,
 } from "@/types/design-ticket";
-
-const UNASSIGNED = "__unassigned__";
 
 export const Route = createFileRoute("/crm/tickets/$ticketId")({
   component: CrmPortalTicketDetail,
@@ -125,7 +125,9 @@ function CrmPortalTicketDetail() {
   const account = accounts.find((a) => a.id === current.companyId);
   const accountLabel = account?.name ?? crmAccountName(current.companyId);
   const assigneeName =
-    assigneeOptions.find((o) => o.id === current.assigneeId)?.name ?? "Unassigned";
+    formatAssigneeNames(designTicketAssigneeIds(current), (id) =>
+      assigneeOptions.find((o) => o.id === id)?.name,
+    ) || "Unassigned";
   const daysOpen = daysOpenForTicket(current);
   const aging = isTicketAging(current, daysOpen);
 
@@ -138,11 +140,6 @@ function CrmPortalTicketDetail() {
     value: p,
     label: DESIGN_TICKET_PRIORITY_LABEL[p],
   }));
-
-  const assigneeSelectOptions = [
-    { value: UNASSIGNED, label: "Unassigned" },
-    ...assigneeOptions.map((o) => ({ value: o.id, label: o.name })),
-  ];
 
   function copyTicketId() {
     void navigator.clipboard.writeText(current.ticketNumber);
@@ -262,17 +259,19 @@ function CrmPortalTicketDetail() {
                       options={priorityOptions}
                     />
                   </DesignTicketFilterField>
-                  <DesignTicketFilterField label="Assignee" compact>
-                    <DesignTicketSelect
-                      compact
-                      value={current.assigneeId ?? UNASSIGNED}
-                      onChange={(value) => {
-                        const id = value === UNASSIGNED ? undefined : value;
-                        const name = assigneeOptions.find((o) => o.id === id)?.name ?? "Unassigned";
-                        assignTicket(ticketId, id, name, actorName);
-                        toast.success("Assignee updated");
+                  <DesignTicketFilterField label="Assignees" compact>
+                    <MultiAssigneeSelect
+                      users={assigneeOptions}
+                      value={designTicketAssigneeIds(current)}
+                      placeholder="Unassigned"
+                      onChange={(ids) => {
+                        const name =
+                          formatAssigneeNames(ids, (id) =>
+                            assigneeOptions.find((o) => o.id === id)?.name,
+                          ) || "Unassigned";
+                        assignTicket(ticketId, ids[0], name, actorName, ids);
+                        toast.success("Assignees updated");
                       }}
-                      options={assigneeSelectOptions}
                     />
                   </DesignTicketFilterField>
                 </div>

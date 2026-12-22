@@ -14,10 +14,13 @@ import { logActivity } from "./useActivityStore";
 import { recordAttachment } from "./useNotesAttachmentsStore";
 import { createStore, touch } from "./persist";
 import { useProjectStore } from "./useProjectStore";
+import { useMasterStore } from "./useMasterStore";
+import { isCommonChecklistItem } from "@/data/module-checklists";
 import { ATTACHMENT_CATEGORY_LABEL } from "@/types";
 import {
   toggleChecklist as apiToggleChecklist,
   setChecklistYesNo as apiSetChecklistYesNo,
+  syncCommonChecklist as apiSyncCommonChecklist,
   completeProjectChecklist as apiCompleteProjectChecklist,
   setChecklistNotApplicable as apiSetNotApplicable,
   updateChecklistRemarks as apiUpdateRemarks,
@@ -47,6 +50,17 @@ type OnboardingState = {
   removeProjectData: (projectId: string) => void;
 
   toggleChecklist: (id: string, phase: ChecklistPhase, who?: string, at?: string) => void;
+  applyCommonChecklistChange: (
+    companyId: string,
+    section: string,
+    label: string,
+    change:
+      | { action: "toggle"; phase: ChecklistPhase; at?: string }
+      | { action: "yesNo"; yes: boolean; at?: string }
+      | { action: "phaseDate"; phase: ChecklistPhase; at: string }
+      | { action: "notApplicable"; notApplicable: boolean },
+    who?: string,
+  ) => void;
   setChecklistYesNo: (id: string, yes: boolean, at?: string, who?: string) => void;
   replaceAllChecklist: (items: OnboardingChecklistItem[]) => void;
   mergeChecklistItems: (items: OnboardingChecklistItem[]) => void;
@@ -81,6 +95,41 @@ type OnboardingState = {
 
 function calcProgress(items: OnboardingChecklistItem[]) {
   return calcChecklistProgress(items);
+}
+
+function companyIdForProject(projectId: string) {
+  return useProjectStore.getState().projects.find((project) => project.id === projectId)?.companyId;
+}
+
+function isCommonItem(item: Pick<OnboardingChecklistItem, "section" | "label">) {
+  return isCommonChecklistItem(useMasterStore.getState().checklistItems, item.section, item.label);
+}
+
+function companyChecklistTargets(item: OnboardingChecklistItem) {
+  const companyId = companyIdForProject(item.projectId);
+  if (!companyId) return [item];
+  const projectIds = new Set(
+    useProjectStore
+      .getState()
+      .projects.filter((project) => project.companyId === companyId)
+      .map((project) => project.id),
+  );
+  return getOnboardingItems().filter(
+    (row) =>
+      projectIds.has(row.projectId) && row.section === item.section && row.label === item.label,
+  );
+}
+
+function getOnboardingItems() {
+  return useOnboardingStore.getState().checklistItems;
+}
+
+function syncCompanyProgress(projectIds: string[]) {
+  queueMicrotask(() => {
+    void import("@/lib/progress-onboarding-bridge").then((m) => {
+      for (const projectId of projectIds) m.syncProgressFromChecklist(projectId);
+    });
+  });
 }
 
 export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
@@ -153,47 +202,129 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
   toggleChecklist: (id, phase, who = "You", at) => {
     const item = get().checklistItems.find((i) => i.id === id);
     if (!item || item.notApplicable) return;
+    const commonCompanyId = isCommonItem(item) ? companyIdForProject(item.projectId) : undefined;
+    if (commonCompanyId) {
+      get().applyCommonChecklistChange(
+        commonCompanyId,
+        item.section,
+        item.label,
+        { action: "toggle", phase, at },
+        who,
+      );
+      return;
+    }
     const next = applyChecklistPhaseToggle(item, phase, at);
     if (!next) return;
     const updated = touch(next);
+    const targets = isCommonItem(item) ? companyChecklistTargets(item) : [item];
+    const targetIds = new Set(targets.map((row) => row.id));
     set((s) => ({
-      checklistItems: s.checklistItems.map((i) => (i.id === id ? updated : i)),
+      checklistItems: s.checklistItems.map((i) =>
+        targetIds.has(i.id)
+          ? touch({
+              ...i,
+              collected: updated.collected,
+              uploaded: updated.uploaded,
+              live: updated.live,
+              collectedAt: updated.collectedAt,
+              uploadedAt: updated.uploadedAt,
+              liveAt: updated.liveAt,
+              notApplicable: updated.notApplicable,
+            })
+          : i,
+      ),
     }));
     logActivity({
       who,
-      what: `Toggled "${item.label}" → ${phase} for project`,
+      what: isCommonItem(item)
+        ? `Toggled common step "${item.label}" → ${phase} for every project`
+        : `Toggled "${item.label}" → ${phase} for project`,
       kind: "info",
       projectId: item.projectId,
     });
-    serverSync("toggleChecklist", () => apiToggleChecklist({ data: { id, phase, at } }));
-    queueMicrotask(() => {
-      void import("@/lib/progress-onboarding-bridge").then((m) =>
-        m.syncProgressFromChecklist(item.projectId),
+    const companyId = companyIdForProject(item.projectId);
+    if (isCommonItem(item) && companyId) {
+      serverSync("syncCommonChecklist", () =>
+        apiSyncCommonChecklist({
+          data: {
+            companyId,
+            section: item.section,
+            label: item.label,
+            change: { action: "toggle", phase, at },
+          },
+        }).then((rows) => {
+          if (rows) get().mergeChecklistItems(rows);
+          return rows;
+        }),
       );
-    });
+    } else {
+      serverSync("toggleChecklist", () => apiToggleChecklist({ data: { id, phase, at } }));
+    }
+    syncCompanyProgress(targets.map((row) => row.projectId));
   },
 
   setChecklistYesNo: (id, yes, at, who = "You") => {
     const item = get().checklistItems.find((i) => i.id === id);
     if (!item || item.notApplicable) return;
+    const commonCompanyId = isCommonItem(item) ? companyIdForProject(item.projectId) : undefined;
+    if (commonCompanyId) {
+      get().applyCommonChecklistChange(
+        commonCompanyId,
+        item.section,
+        item.label,
+        { action: "yesNo", yes, at },
+        who,
+      );
+      return;
+    }
     const next = applyChecklistYesNo(item, yes, at);
     if (!next) return;
     const updated = touch(next);
+    const targets = isCommonItem(item) ? companyChecklistTargets(item) : [item];
+    const targetIds = new Set(targets.map((row) => row.id));
     set((s) => ({
-      checklistItems: s.checklistItems.map((i) => (i.id === id ? updated : i)),
+      checklistItems: s.checklistItems.map((i) =>
+        targetIds.has(i.id)
+          ? touch({
+              ...i,
+              collected: updated.collected,
+              uploaded: updated.uploaded,
+              live: updated.live,
+              collectedAt: updated.collectedAt,
+              uploadedAt: updated.uploadedAt,
+              liveAt: updated.liveAt,
+              notApplicable: updated.notApplicable,
+            })
+          : i,
+      ),
     }));
     logActivity({
       who,
-      what: `${yes ? "Marked Yes" : "Marked No"} on "${item.label}"`,
+      what: isCommonItem(item)
+        ? `${yes ? "Marked Yes" : "Marked No"} on common step "${item.label}" for every project`
+        : `${yes ? "Marked Yes" : "Marked No"} on "${item.label}"`,
       kind: "info",
       projectId: item.projectId,
     });
-    serverSync("setChecklistYesNo", () => apiSetChecklistYesNo({ data: { id, yes, at } }));
-    queueMicrotask(() => {
-      void import("@/lib/progress-onboarding-bridge").then((m) =>
-        m.syncProgressFromChecklist(item.projectId),
+    const companyId = companyIdForProject(item.projectId);
+    if (isCommonItem(item) && companyId) {
+      serverSync("syncCommonChecklist", () =>
+        apiSyncCommonChecklist({
+          data: {
+            companyId,
+            section: item.section,
+            label: item.label,
+            change: { action: "yesNo", yes, at },
+          },
+        }).then((rows) => {
+          if (rows) get().mergeChecklistItems(rows);
+          return rows;
+        }),
       );
-    });
+    } else {
+      serverSync("setChecklistYesNo", () => apiSetChecklistYesNo({ data: { id, yes, at } }));
+    }
+    syncCompanyProgress(targets.map((row) => row.projectId));
   },
 
   replaceAllChecklist: (items) => set({ checklistItems: items }),
@@ -206,22 +337,149 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
     }));
   },
 
-  setChecklistPhaseDate: (id, phase, at, who = "You") => {
-    const item = get().checklistItems.find((i) => i.id === id);
-    if (!item || item.notApplicable || !item[phase]) return;
-    const next = applyChecklistPhaseDate(item, phase, at);
-    if (!next) return;
-    const updated = touch(next);
+  applyCommonChecklistChange: (companyId, section, label, change, who = "You") => {
+    const projectIds = new Set(
+      useProjectStore
+        .getState()
+        .projects.filter((project) => project.companyId === companyId)
+        .map((project) => project.id),
+    );
+    const targets = get().checklistItems.filter(
+      (row) => projectIds.has(row.projectId) && row.section === section && row.label === label,
+    );
+    if (targets.length === 0) return;
+    const applicable = targets.filter((row) => !row.notApplicable);
+    const representative =
+      applicable.length === 0
+        ? { ...targets[0]!, notApplicable: true, collected: false, uploaded: false, live: false }
+        : {
+            ...targets[0]!,
+            notApplicable: false,
+            collected: applicable.every((row) => row.collected),
+            uploaded: applicable.every((row) => row.uploaded),
+            live: applicable.every((row) => row.live),
+          };
+    let next = representative;
+    if (change.action === "toggle") {
+      const applied = applyChecklistPhaseToggle(representative, change.phase, change.at);
+      if (!applied) return;
+      next = applied;
+    } else if (change.action === "yesNo") {
+      const applied = applyChecklistYesNo(representative, change.yes, change.at);
+      if (!applied) return;
+      next = applied;
+    } else if (change.action === "phaseDate") {
+      const applied = applyChecklistPhaseDate(representative, change.phase, change.at);
+      if (!applied) return;
+      next = applied;
+    } else if (change.notApplicable) {
+      next = {
+        ...representative,
+        notApplicable: true,
+        collected: false,
+        uploaded: false,
+        live: false,
+        collectedAt: undefined,
+        uploadedAt: undefined,
+        liveAt: undefined,
+      };
+    } else {
+      next = { ...representative, notApplicable: false };
+    }
+    const targetIds = new Set(targets.map((row) => row.id));
     set((s) => ({
-      checklistItems: s.checklistItems.map((i) => (i.id === id ? updated : i)),
+      checklistItems: s.checklistItems.map((row) =>
+        targetIds.has(row.id)
+          ? touch({
+              ...row,
+              collected: next.collected,
+              uploaded: next.uploaded,
+              live: next.live,
+              collectedAt: next.collectedAt,
+              uploadedAt: next.uploadedAt,
+              liveAt: next.liveAt,
+              notApplicable: next.notApplicable,
+            })
+          : row,
+      ),
     }));
     logActivity({
       who,
-      what: `Updated "${item.label}" ${phase} date`,
+      what: `Updated common step "${label}" for every project`,
+      kind: "info",
+    });
+    serverSync("syncCommonChecklist", () =>
+      apiSyncCommonChecklist({
+        data: { companyId, section, label, change },
+      }).then((rows) => {
+        if (rows) get().mergeChecklistItems(rows);
+        return rows;
+      }),
+    );
+    syncCompanyProgress([...projectIds]);
+  },
+
+  setChecklistPhaseDate: (id, phase, at, who = "You") => {
+    const item = get().checklistItems.find((i) => i.id === id);
+    if (!item || item.notApplicable || !item[phase]) return;
+    const commonCompanyId = isCommonItem(item) ? companyIdForProject(item.projectId) : undefined;
+    if (commonCompanyId) {
+      get().applyCommonChecklistChange(
+        commonCompanyId,
+        item.section,
+        item.label,
+        { action: "phaseDate", phase, at },
+        who,
+      );
+      return;
+    }
+    const next = applyChecklistPhaseDate(item, phase, at);
+    if (!next) return;
+    const updated = touch(next);
+    const targets = isCommonItem(item) ? companyChecklistTargets(item) : [item];
+    const targetIds = new Set(targets.map((row) => row.id));
+    set((s) => ({
+      checklistItems: s.checklistItems.map((i) =>
+        targetIds.has(i.id)
+          ? touch({
+              ...i,
+              collected: updated.collected,
+              uploaded: updated.uploaded,
+              live: updated.live,
+              collectedAt: updated.collectedAt,
+              uploadedAt: updated.uploadedAt,
+              liveAt: updated.liveAt,
+              notApplicable: updated.notApplicable,
+            })
+          : i,
+      ),
+    }));
+    logActivity({
+      who,
+      what: isCommonItem(item)
+        ? `Updated common step "${item.label}" ${phase} date for every project`
+        : `Updated "${item.label}" ${phase} date`,
       kind: "info",
       projectId: item.projectId,
     });
-    serverSync("toggleChecklist", () => apiToggleChecklist({ data: { id, phase, at } }));
+    const companyId = companyIdForProject(item.projectId);
+    if (isCommonItem(item) && companyId) {
+      serverSync("syncCommonChecklist", () =>
+        apiSyncCommonChecklist({
+          data: {
+            companyId,
+            section: item.section,
+            label: item.label,
+            change: { action: "phaseDate", phase, at },
+          },
+        }).then((rows) => {
+          if (rows) get().mergeChecklistItems(rows);
+          return rows;
+        }),
+      );
+    } else {
+      serverSync("toggleChecklist", () => apiToggleChecklist({ data: { id, phase, at } }));
+    }
   },
 
   completeAllChecklistForProject: (projectId, who = "You") => {
@@ -277,19 +535,56 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
       kind: "success",
       projectId,
     });
+    const companyId = companyIdForProject(projectId);
+    if (companyId) {
+      const siblingIds = useProjectStore
+        .getState()
+        .projects.filter((project) => project.companyId === companyId)
+        .map((project) => project.id);
+      set((s) => ({
+        checklistItems: s.checklistItems.map((item) => {
+          if (!siblingIds.includes(item.projectId) || item.projectId === projectId) return item;
+          if (!isCommonItem(item) || item.notApplicable) return item;
+          return {
+            ...item,
+            collected: true,
+            uploaded: true,
+            live: true,
+            collectedAt: item.collectedAt ?? now,
+            uploadedAt: item.uploadedAt ?? now,
+            liveAt: item.liveAt ?? now,
+            updatedAt: now,
+          };
+        }),
+      }));
+    }
     serverSync("completeProjectChecklist", () =>
       apiCompleteProjectChecklist({ data: { projectId } }),
     );
-    queueMicrotask(() => {
-      void import("@/lib/progress-onboarding-bridge").then((m) =>
-        m.syncProgressFromChecklist(projectId),
-      );
-    });
+    syncCompanyProgress(
+      companyId
+        ? useProjectStore
+            .getState()
+            .projects.filter((project) => project.companyId === companyId)
+            .map((project) => project.id)
+        : [projectId],
+    );
   },
 
   setChecklistNotApplicable: (id, notApplicable, who = "You") => {
     const item = get().checklistItems.find((i) => i.id === id);
     if (!item) return;
+    const commonCompanyId = isCommonItem(item) ? companyIdForProject(item.projectId) : undefined;
+    if (commonCompanyId) {
+      get().applyCommonChecklistChange(
+        commonCompanyId,
+        item.section,
+        item.label,
+        { action: "notApplicable", notApplicable },
+        who,
+      );
+      return;
+    }
     const updated = touch({
       ...item,
       notApplicable,
@@ -304,8 +599,23 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
           }
         : {}),
     });
+    const targets = isCommonItem(item) ? companyChecklistTargets(item) : [item];
+    const targetIds = new Set(targets.map((row) => row.id));
     set((s) => ({
-      checklistItems: s.checklistItems.map((i) => (i.id === id ? updated : i)),
+      checklistItems: s.checklistItems.map((i) =>
+        targetIds.has(i.id)
+          ? touch({
+              ...i,
+              collected: updated.collected,
+              uploaded: updated.uploaded,
+              live: updated.live,
+              collectedAt: updated.collectedAt,
+              uploadedAt: updated.uploadedAt,
+              liveAt: updated.liveAt,
+              notApplicable: updated.notApplicable,
+            })
+          : i,
+      ),
     }));
     logActivity({
       who,
@@ -315,14 +625,27 @@ export const useOnboardingStore = createStore<OnboardingState>((set, get) => ({
       kind: "info",
       projectId: item.projectId,
     });
-    serverSync("setChecklistNotApplicable", () =>
-      apiSetNotApplicable({ data: { id, notApplicable } }),
-    );
-    queueMicrotask(() => {
-      void import("@/lib/progress-onboarding-bridge").then((m) =>
-        m.syncProgressFromChecklist(item.projectId),
+    const companyId = companyIdForProject(item.projectId);
+    if (isCommonItem(item) && companyId) {
+      serverSync("syncCommonChecklist", () =>
+        apiSyncCommonChecklist({
+          data: {
+            companyId,
+            section: item.section,
+            label: item.label,
+            change: { action: "notApplicable", notApplicable },
+          },
+        }).then((rows) => {
+          if (rows) get().mergeChecklistItems(rows);
+          return rows;
+        }),
       );
-    });
+    } else {
+      serverSync("setChecklistNotApplicable", () =>
+        apiSetNotApplicable({ data: { id, notApplicable } }),
+      );
+    }
+    syncCompanyProgress(targets.map((row) => row.projectId));
   },
 
   updateChecklistRemarks: (id, remarks) => {

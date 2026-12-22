@@ -1,6 +1,7 @@
 import type { Ticket, TicketActivity, TicketStatus } from "@/types";
 import { nowIso } from "@/types";
 import { isCrmTicket } from "@/lib/crm-tickets";
+import { primaryAssigneeId, ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import {
   isTicketLinkSyncing,
   supportStatusToDesignStatus,
@@ -63,8 +64,10 @@ function remapTicketId(fromId: string, toId: string) {
   }));
 }
 
-function ticketRecipientIds(ticket: Pick<Ticket, "assignedUserId" | "backendAssigneeId" | "developerId">) {
-  return [ticket.assignedUserId, ticket.backendAssigneeId, ticket.developerId].filter(
+function ticketRecipientIds(
+  ticket: Pick<Ticket, "assignedUserId" | "assignedUserIds" | "backendAssigneeId" | "developerId">,
+) {
+  return [...ticketSupportAssigneeIds(ticket), ticket.backendAssigneeId, ticket.developerId].filter(
     (id): id is string => Boolean(id?.trim()),
   );
 }
@@ -130,7 +133,8 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
       description: data.description ?? "",
       projectId: data.projectId ?? "",
       sourceDesignTicketId: data.sourceDesignTicketId,
-      assignedUserId: data.assignedUserId,
+      assignedUserId: primaryAssigneeId(ticketSupportAssigneeIds(data)),
+      assignedUserIds: ticketSupportAssigneeIds(data),
       actionTaken: data.actionTaken ?? "",
       backendAssigned: data.backendAssigned ?? false,
       backendAssigneeId: data.backendAssigneeId,
@@ -171,6 +175,7 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
           description: ticket.description,
           sourceDesignTicketId: ticket.sourceDesignTicketId,
           assignedUserId: ticket.assignedUserId,
+          assignedUserIds: ticket.assignedUserIds,
           actionTaken: ticket.actionTaken,
           backendAssigned: ticket.backendAssigned,
           backendAssigneeId: ticket.backendAssigneeId,
@@ -206,7 +211,16 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
   updateTicket: (id, data) => {
     const prev = get().getById(id);
     const { updateRemark, ...patch } = data;
-    set((s) => ({ tickets: s.tickets.map((t) => (t.id === id ? touch({ ...t, ...patch }) : t)) }));
+    const nextPatch = { ...patch };
+    if (patch.assignedUserIds !== undefined || patch.assignedUserId !== undefined) {
+      const ids = ticketSupportAssigneeIds({
+        assignedUserIds: patch.assignedUserIds,
+        assignedUserId: patch.assignedUserId,
+      });
+      nextPatch.assignedUserIds = ids;
+      nextPatch.assignedUserId = primaryAssigneeId(ids);
+    }
+    set((s) => ({ tickets: s.tickets.map((t) => (t.id === id ? touch({ ...t, ...nextPatch }) : t)) }));
     const ticket = get().getById(id);
     if (ticket) logActivity({ who: "You", what: `Updated ticket ${id}`, kind: "info" });
     if (prev && data.status && data.status !== prev.status) {
@@ -236,7 +250,7 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
       });
     }
     serverSync("updateTicket", () =>
-      apiUpdate({ data: { id, patch: { ...patch, updateRemark } } }).then(async (saved) => {
+      apiUpdate({ data: { id, patch: { ...nextPatch, updateRemark } } }).then(async (saved) => {
         if (saved) {
           set((s) => ({ tickets: s.tickets.map((t) => (t.id === id ? saved as Ticket : t)) }));
         }
@@ -321,7 +335,10 @@ export const useTicketStore = createStore<TicketState>((set, get) => ({
 
   bulkAssignOwner: (ticketIds, assignedUserId) => {
     for (const id of ticketIds) {
-      get().updateTicket(id, { assignedUserId: assignedUserId || undefined });
+      get().updateTicket(id, {
+        assignedUserId: assignedUserId || undefined,
+        assignedUserIds: assignedUserId ? [assignedUserId] : [],
+      });
     }
   },
 

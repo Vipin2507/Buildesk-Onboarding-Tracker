@@ -47,6 +47,7 @@ import {
 } from "@/stores";
 import { ONBOARDING_STEPS, ONBOARDING_SECTIONS } from "@/data/constants";
 import {
+  isCommonChecklistItem,
   isYesNoChecklistItem,
   matchesPostSalesChecklist,
   MODULE_CHECKLIST_KEYS,
@@ -681,6 +682,11 @@ function ProjectDetailPage() {
                                   Required
                                 </span>
                               )}
+                              {isCommonChecklistItem(masterChecklist, item.section, item.label) ? (
+                                <span className="ml-2 inline-flex align-middle rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                                  Common
+                                </span>
+                              ) : null}
                             </div>
                             <button
                               type="button"
@@ -853,6 +859,11 @@ function ProjectDetailPage() {
                                     Required
                                   </span>
                                 )}
+                                {isCommonChecklistItem(masterChecklist, item.section, item.label) ? (
+                                  <span className="ml-2 inline-flex align-middle rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                                    Common
+                                  </span>
+                                ) : null}
                               </td>
                               {isYesNoChecklistItem(masterChecklist, item.section, item.label) ? (
                                 <td colSpan={3} className="px-2 py-2 align-middle">

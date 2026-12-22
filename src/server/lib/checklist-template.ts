@@ -32,6 +32,7 @@ function readMasterChecklist(): MasterChecklistCatalogItem[] | null {
           enabled: row.enabled !== false,
           order: typeof row.order === "number" ? row.order : 0,
           yesNo: row.yesNo === true,
+          common: row.common === true,
         },
       ];
     });
@@ -160,11 +161,148 @@ export function persistMasterChecklistYesNo(section: string, label: string, yesN
   }
 }
 
+export function isCommonCatalogItem(section: string, label: string) {
+  const catalog = readMasterChecklist() ?? [];
+  return catalog.some(
+    (item) =>
+      item.sectionKey === section &&
+      item.label === label &&
+      item.common === true &&
+      item.enabled !== false,
+  );
+}
+
+function commonCatalogItems() {
+  return (readMasterChecklist() ?? []).filter(
+    (item) => item.common === true && item.enabled !== false && item.label.trim(),
+  );
+}
+
+function checklistRowHasProgress(row: {
+  collected: boolean;
+  uploaded: boolean;
+  live: boolean;
+  notApplicable: boolean | null;
+}) {
+  return Boolean(row.collected || row.uploaded || row.live || row.notApplicable);
+}
+
+/** Copy company-wide common steps onto a project that has not started those lines yet. */
+export function inheritCommonChecklistStateForProject(projectId: string) {
+  const common = commonCatalogItems();
+  if (common.length === 0) return;
+  const db = getDb();
+  const project = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
+  if (!project) return;
+  const siblingIds = db
+    .select({ id: t.projects.id })
+    .from(t.projects)
+    .where(eq(t.projects.companyId, project.companyId))
+    .all()
+    .map((row) => row.id)
+    .filter((id) => id !== projectId);
+  if (siblingIds.length === 0) return;
+  const now = nowIso();
+  for (const item of common) {
+    const current = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.projectId, projectId),
+          eq(t.onboardingChecklistItems.section, item.sectionKey),
+          eq(t.onboardingChecklistItems.label, item.label),
+        ),
+      )
+      .get();
+    if (!current || checklistRowHasProgress(current)) continue;
+    const source = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.section, item.sectionKey),
+          eq(t.onboardingChecklistItems.label, item.label),
+        ),
+      )
+      .all()
+      .find((row) => siblingIds.includes(row.projectId) && checklistRowHasProgress(row));
+    if (!source) continue;
+    db.update(t.onboardingChecklistItems)
+      .set({
+        collected: source.collected,
+        uploaded: source.uploaded,
+        live: source.live,
+        collectedAt: source.collectedAt,
+        uploadedAt: source.uploadedAt,
+        liveAt: source.liveAt,
+        notApplicable: source.notApplicable,
+        updatedAt: now,
+      })
+      .where(eq(t.onboardingChecklistItems.id, current.id))
+      .run();
+  }
+}
+
+/** Copy this project's common-step state onto every other project in the company. */
+export function copyCommonChecklistStateFromProject(projectId: string) {
+  const common = commonCatalogItems();
+  if (common.length === 0) return;
+  const db = getDb();
+  const project = db.select().from(t.projects).where(eq(t.projects.id, projectId)).get();
+  if (!project) return;
+  const siblingIds = db
+    .select({ id: t.projects.id })
+    .from(t.projects)
+    .where(eq(t.projects.companyId, project.companyId))
+    .all()
+    .map((row) => row.id)
+    .filter((id) => id !== projectId);
+  if (siblingIds.length === 0) return;
+  const now = nowIso();
+  for (const item of common) {
+    const source = db
+      .select()
+      .from(t.onboardingChecklistItems)
+      .where(
+        and(
+          eq(t.onboardingChecklistItems.projectId, projectId),
+          eq(t.onboardingChecklistItems.section, item.sectionKey),
+          eq(t.onboardingChecklistItems.label, item.label),
+        ),
+      )
+      .get();
+    if (!source) continue;
+    for (const siblingId of siblingIds) {
+      db.update(t.onboardingChecklistItems)
+        .set({
+          collected: source.collected,
+          uploaded: source.uploaded,
+          live: source.live,
+          collectedAt: source.collectedAt,
+          uploadedAt: source.uploadedAt,
+          liveAt: source.liveAt,
+          notApplicable: source.notApplicable,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(t.onboardingChecklistItems.projectId, siblingId),
+            eq(t.onboardingChecklistItems.section, item.sectionKey),
+            eq(t.onboardingChecklistItems.label, item.label),
+          ),
+        )
+        .run();
+    }
+  }
+}
+
 /** Seed every opted-in module checklist across the company's projects. */
 export function ensureModuleChecklistsForCompany(companyId: string) {
   const db = getDb();
   const projects = db.select().from(t.projects).where(eq(t.projects.companyId, companyId)).all();
   for (const project of projects) {
     ensureOptedModuleChecklistsForProject(project.id);
+    inheritCommonChecklistStateForProject(project.id);
   }
 }

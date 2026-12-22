@@ -149,7 +149,18 @@ export function buildErpActivityFeed(input: {
       entityId: ticket.id,
       category: "ticket",
       what: ticket.title,
-      who: nameOf(input.users, ticket.assignedUserId || ticket.developerId) || "Unassigned",
+      who:
+        (ticket.assignedUserIds?.length
+          ? ticket.assignedUserIds
+          : ticket.assignedUserId
+            ? [ticket.assignedUserId]
+            : ticket.developerId
+              ? [ticket.developerId]
+              : []
+        )
+          .map((id) => nameOf(input.users, id))
+          .filter(Boolean)
+          .join(", ") || "Unassigned",
       createdAt: ticket.updatedAt || ticket.createdAt || ticket.raisedOn,
       kind,
       companyId: ticket.companyId,

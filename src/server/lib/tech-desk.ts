@@ -16,6 +16,7 @@ import { appConfig, companies, crmAccounts, users } from "@/server/db/schema";
 import { insertNotificationsForUserIds } from "@/server/api/notifications";
 import { requirePlatformOwner, writeAdminAudit } from "@/server/lib/command-center";
 import { renderAutomationSubject, renderAutomationTemplate } from "@/services/automationTemplate";
+import { ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import type { Ticket, User } from "@/types";
 import type { WahaConfig } from "@/types/automation";
 
@@ -573,10 +574,14 @@ export function requireTechDeskAssignee(userId: string | null | undefined) {
 
 export function assertTechDeskTicketAccess(
   user: { id: string; techDesk?: boolean | number | null; platformOwner?: boolean | number | null },
-  ticket: { assignedUserId?: string | null },
+  ticket: {
+    assignedUserId?: string | null;
+    assignedUserIds?: string[] | null;
+    assignedUserIdsJson?: string | null;
+  },
 ) {
   if (!isTechDeskExecutive(user)) return;
-  if (ticket.assignedUserId !== user.id) {
+  if (!ticketSupportAssigneeIds(ticket).includes(user.id)) {
     throw new ApiError(404, "Ticket not found");
   }
 }
@@ -679,6 +684,7 @@ export async function notifyTechDeskTicket(opts: {
   event: "created" | "assigned" | "updated" | "closed";
   actorUserId?: string;
   previousAssigneeId?: string;
+  previousAssigneeIds?: string[];
 }) {
   try {
     ensureTechDeskSchema();
@@ -691,12 +697,17 @@ export async function notifyTechDeskTicket(opts: {
     const whatsappEnabled = opts.event === "assigned" && config.whatsappOnAssign;
 
     const members = activeTechUsers();
-    const assignee = members.find((member) => member.id === opts.ticket.assignedUserId);
+    const assigneeIds = ticketSupportAssigneeIds(opts.ticket);
+    const assignees = members.filter((member) => assigneeIds.includes(member.id));
+    const assignee = assignees[0];
+    const previousIds =
+      opts.previousAssigneeIds ?? (opts.previousAssigneeId ? [opts.previousAssigneeId] : []);
+    const newlyAssigned = assignees.filter((member) => !previousIds.includes(member.id));
     const targets =
-      opts.event === "assigned" && assignee
-        ? [assignee]
-        : assignee && opts.event !== "created"
-          ? [assignee]
+      opts.event === "assigned" && newlyAssigned.length > 0
+        ? newlyAssigned
+        : assignees.length > 0 && opts.event !== "created"
+          ? assignees
           : members;
     const notifyTargets = targets.filter((member) => member.id !== opts.actorUserId);
     if (notifyTargets.length === 0 && !(opts.event === "created" && config.extraEmails.length > 0)) {
@@ -748,19 +759,51 @@ export async function notifyTechDeskTicket(opts: {
     }
 
     if (emailEnabled) {
-      const emails = recipientEmails(
-        notifyTargets,
-        opts.event === "created" ? config.extraEmails : [],
-      );
-      for (const email of emails) {
-        const member = targets.find((row) => (resolveUserWorkEmail(row) ?? row.email) === email);
-        await sendTechDeskEmail(email, emailSubject, emailBody, member?.name ?? "Tech team");
+      if (opts.event === "assigned" && notifyTargets.length > 0) {
+        for (const member of notifyTargets) {
+          const email = resolveUserWorkEmail(member) ?? member.email;
+          if (!email) continue;
+          const memberVars = assignVars({
+            ticket: opts.ticket,
+            assignee: member,
+            source,
+            client,
+            ticketUrl,
+          });
+          await sendTechDeskEmail(
+            email,
+            renderAutomationSubject(config.assignEmailSubject, memberVars),
+            renderAutomationTemplate(config.assignEmailBody, memberVars),
+            member.name,
+          );
+        }
+      } else {
+        const emails = recipientEmails(
+          notifyTargets,
+          opts.event === "created" ? config.extraEmails : [],
+        );
+        for (const email of emails) {
+          const member = targets.find((row) => (resolveUserWorkEmail(row) ?? row.email) === email);
+          await sendTechDeskEmail(email, emailSubject, emailBody, member?.name ?? "Tech team");
+        }
       }
     }
 
-    if (whatsappEnabled && assignee && assignee.id !== opts.actorUserId) {
-      const message = renderAutomationTemplate(config.assignWhatsappBody, vars);
-      await sendTechDeskWhatsApp(assignee.phone, message);
+    if (whatsappEnabled) {
+      const whatsappTargets = (newlyAssigned.length > 0 ? newlyAssigned : assignees).filter(
+        (member) => member.id !== opts.actorUserId,
+      );
+      for (const member of whatsappTargets) {
+        const memberVars = assignVars({
+          ticket: opts.ticket,
+          assignee: member,
+          source,
+          client,
+          ticketUrl,
+        });
+        const message = renderAutomationTemplate(config.assignWhatsappBody, memberVars);
+        await sendTechDeskWhatsApp(member.phone, message);
+      }
     }
   } catch (error) {
     console.error("[tech-desk] ticket notice dropped", error);

@@ -10,6 +10,7 @@ import {
   DesignTicketSelect,
 } from "@/components/design-ticket/design-ticket-fields";
 import { DatePickerField } from "@/components/date-picker-field";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
 
@@ -23,6 +24,7 @@ export type SupportTicketFormValues = {
   projectId: string;
   developerId: string;
   assignedUserId?: string;
+  assignedUserIds?: string[];
   backendAssigned: boolean;
   eta: string;
 };
@@ -121,16 +123,15 @@ export function SupportTicketForm({
             options={employees.map((e) => ({ value: e.id, label: e.name }))}
           />
         </DesignTicketFormField>
-        <DesignTicketFormField label="Internal owner">
-          <DesignTicketSelect
-            value={form.watch("assignedUserId") || "__unassigned__"}
-            onChange={(v) =>
-              form.setValue("assignedUserId", v === "__unassigned__" ? "" : v)
-            }
-            options={[
-              { value: "__unassigned__", label: "Unassigned" },
-              ...users.map((u) => ({ value: u.id, label: u.name })),
-            ]}
+        <DesignTicketFormField label="Internal owners">
+          <MultiAssigneeSelect
+            users={users}
+            value={form.watch("assignedUserIds") ?? (form.watch("assignedUserId") ? [form.watch("assignedUserId")!] : [])}
+            placeholder="Unassigned"
+            onChange={(ids) => {
+              form.setValue("assignedUserIds", ids);
+              form.setValue("assignedUserId", ids[0] ?? "");
+            }}
           />
         </DesignTicketFormField>
       </div>

@@ -10,6 +10,11 @@ import { insertNotificationsForAdmins } from "@/server/api/notifications";
 import { dispatchCrmPortalTicketCreatedAutomation } from "@/server/crm-portal-ticket-automation";
 import { resolveSupportManager1Assignee } from "@/server/lib/design-ticket-assignee";
 import { isCrmAccountCompanyStub } from "@/lib/design-ticket-portal";
+import {
+  designTicketAssigneeIds,
+  primaryAssigneeId,
+  serializeAssigneeIds,
+} from "@/lib/ticket-assignees";
 import { isPlaceholderContactName, isValidEmail, isValidPortalPhone } from "@/lib/utils";
 import type {
   DesignTicket,
@@ -65,7 +70,8 @@ function mapTicket(
     category: row.category ?? undefined,
     priority: row.priority as DesignTicketPriority,
     status: row.status as DesignTicketStatus,
-    assigneeId: row.assigneeId ?? undefined,
+    assigneeId: designTicketAssigneeIds(row)[0],
+    assigneeIds: designTicketAssigneeIds(row),
     supportTicketId: row.supportTicketId ?? undefined,
     createdBy: {
       type: row.createdByType as "client" | "team",
@@ -209,6 +215,7 @@ const createInputSchema = z.object({
   priority: z.enum(["low", "medium", "high"]).optional(),
   /** Optional; when omitted, Support Manager 1 is used when resolvable. */
   assigneeId: z.string().optional(),
+  assigneeIds: z.array(z.string()).optional(),
   createdBy: z.object({
     type: z.enum(["client", "team"]),
     name: z.string(),
@@ -248,21 +255,26 @@ export const createDesignTicket = createServerFn({ method: "POST" })
     const ticketNumber = nextDesignTicketNumber(db);
 
     const supportDefault = resolveSupportManager1Assignee(db, data.companyId);
-    const assigneeId =
-      data.assigneeId !== undefined
-        ? data.assigneeId.trim() || null
-        : (supportDefault?.assigneeId ?? null);
-    let assigneeName: string | null = null;
-    if (assigneeId) {
-      if (supportDefault?.assigneeId === assigneeId) {
-        assigneeName = supportDefault.assigneeName;
-      } else {
-        assigneeName =
-          db.select().from(t.users).where(eq(t.users.id, assigneeId)).get()?.name ??
-          db.select().from(t.employees).where(eq(t.employees.id, assigneeId)).get()?.name ??
-          "Assignee";
-      }
-    }
+    const assigneeIds =
+      data.assigneeIds !== undefined
+        ? designTicketAssigneeIds({ assigneeIds: data.assigneeIds })
+        : data.assigneeId !== undefined
+          ? data.assigneeId.trim()
+            ? [data.assigneeId.trim()]
+            : []
+          : supportDefault?.assigneeId
+            ? [supportDefault.assigneeId]
+            : [];
+    const assigneeId = primaryAssigneeId(assigneeIds) ?? null;
+    const assigneeNames = assigneeIds.map((id) => {
+      if (supportDefault?.assigneeId === id) return supportDefault.assigneeName;
+      return (
+        db.select().from(t.users).where(eq(t.users.id, id)).get()?.name ??
+        db.select().from(t.employees).where(eq(t.employees.id, id)).get()?.name ??
+        "Assignee"
+      );
+    });
+    const assigneeName = assigneeNames.join(", ") || null;
 
     db.insert(t.designTickets)
       .values({
@@ -275,6 +287,7 @@ export const createDesignTicket = createServerFn({ method: "POST" })
         priority: data.priority ?? "medium",
         status: "open",
         assigneeId,
+        assigneeIdsJson: serializeAssigneeIds(assigneeIds),
         createdByType: data.createdBy.type,
         createdByName: data.createdBy.name,
         resolvedAt: null,
@@ -425,6 +438,7 @@ export const assignDesignTicket = createServerFn({ method: "POST" })
       .object({
         ticketId: z.string(),
         assigneeId: z.string().optional(),
+        assigneeIds: z.array(z.string()).optional(),
         assigneeName: z.string(),
         actorName: z.string(),
       })
@@ -437,11 +451,18 @@ export const assignDesignTicket = createServerFn({ method: "POST" })
     if (!ticket) throw new ApiError(404, "Ticket not found");
 
     const now = nowIso();
-    const label = data.assigneeId ? data.assigneeName : "Unassigned";
+    const assigneeIds =
+      data.assigneeIds !== undefined
+        ? designTicketAssigneeIds({ assigneeIds: data.assigneeIds })
+        : data.assigneeId
+          ? [data.assigneeId]
+          : [];
+    const label = assigneeIds.length ? data.assigneeName : "Unassigned";
     insertSystemMessage(db, data.ticketId, `Assignee set to ${label} by ${data.actorName}`);
     db.update(t.designTickets)
       .set({
-        assigneeId: data.assigneeId ?? null,
+        assigneeId: primaryAssigneeId(assigneeIds) ?? null,
+        assigneeIdsJson: serializeAssigneeIds(assigneeIds),
         updatedAt: now,
       })
       .where(eq(t.designTickets.id, data.ticketId))
@@ -542,6 +563,9 @@ export const createPortalDesignTicket = createServerFn({ method: "POST" })
         priority: data.priority ?? "medium",
         status: "open",
         assigneeId: supportAssignee?.assigneeId ?? null,
+        assigneeIdsJson: serializeAssigneeIds(
+          supportAssignee?.assigneeId ? [supportAssignee.assigneeId] : [],
+        ),
         createdByType: "client",
         createdByName: authorName,
         resolvedAt: null,

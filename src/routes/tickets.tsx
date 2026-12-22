@@ -43,6 +43,7 @@ import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { crmSalesManagerNamesMatch } from "@/lib/crm-account-access";
 import { filterErpDesignTickets } from "@/lib/crm-tickets";
 import { resolveAssigneeLabel, resolveAssigneeName } from "@/lib/managers";
+import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
 import { ticketsSearchSchema } from "@/lib/ticket-tracking";
 import { cn, formatDate } from "@/lib/utils";
 import { isDesignTicketActive } from "@/stores/design-ticket-selectors";
@@ -239,7 +240,10 @@ function ErpTicketTrackingPage() {
         supportManager2: resolveAssigneeName(company?.supportManager2Id, users, employees) ?? "",
         salesManagerName: resolveAssigneeName(company?.salesAgentId, users, employees) ?? "",
         raisedByName: ticket.createdBy.name,
-        assigneeName: resolveAssigneeLabel(ticket.assigneeId, users, employees),
+        assigneeName:
+          formatAssigneeNames(designTicketAssigneeIds(ticket), (id) =>
+            resolveAssigneeName(id, users, employees),
+          ) || "—",
         daysOpen: daysOpenForTicket(ticket, now),
         categoryLabel: ticketCategoryLabel(ticket.category),
       };
@@ -347,7 +351,10 @@ function ErpTicketTrackingPage() {
   const actorName = currentUser?.name ?? "Team";
 
   const unassignedPending = useMemo(
-    () => ticketRows.filter((ticket) => !ticket.assigneeId?.trim() && isDesignTicketActive(ticket.status)),
+    () =>
+      ticketRows.filter(
+        (ticket) => designTicketAssigneeIds(ticket).length === 0 && isDesignTicketActive(ticket.status),
+      ),
     [ticketRows],
   );
 

@@ -188,9 +188,14 @@ export function SupportClientTicketsSection() {
         ...t,
         companyName: companies.find((c) => c.id === t.companyId)?.name ?? "—",
         assigneeName:
-          users.find((u) => u.id === t.assigneeId)?.name ??
-          employees.find((e) => e.id === t.assigneeId)?.name ??
-          "Unassigned",
+          (t.assigneeIds?.length ? t.assigneeIds : t.assigneeId ? [t.assigneeId] : [])
+            .map(
+              (id) =>
+                users.find((u) => u.id === id)?.name ??
+                employees.find((e) => e.id === id)?.name,
+            )
+            .filter(Boolean)
+            .join(", ") || "Unassigned",
         isNew: highlights.includes(t.id),
       })),
     [tickets, companies, users, employees, highlights],

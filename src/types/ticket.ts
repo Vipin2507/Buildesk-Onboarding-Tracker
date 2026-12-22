@@ -34,8 +34,10 @@ export type Ticket = Timestamps & {
   description: string;
   /** Design / Ticket Tracking ticket id this Support Desk ticket was cloned from. */
   sourceDesignTicketId?: string;
-  /** Internal owner responsible for the ticket. */
+  /** Primary internal owner. Kept in sync with the first entry of assignedUserIds. */
   assignedUserId?: string;
+  /** All internal owners for this Support Desk ticket. */
+  assignedUserIds?: string[];
   actionTaken?: string;
   backendAssigned: boolean;
   backendAssigneeId?: string;

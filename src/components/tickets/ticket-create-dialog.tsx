@@ -11,6 +11,8 @@ import {
   ticketTextareaClass,
 } from "@/components/design-ticket/design-ticket-shared";
 import { EntityFormModal } from "@/components/entity-form-modal";
+import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
+import { formatAssigneeNames } from "@/lib/ticket-assignees";
 import { crmSalesManagerNamesMatch } from "@/lib/crm-account-access";
 import { cn } from "@/lib/utils";
 import { useEmployeeStore, useUserStore } from "@/stores";
@@ -20,7 +22,6 @@ import type { DesignTicketPriority } from "@/types/design-ticket";
 import { DESIGN_TICKET_PRIORITY_LABEL } from "@/types/design-ticket";
 
 const NONE_PROJECT = "__none__";
-const UNASSIGNED = "__unassigned__";
 
 export type TicketCreateCompanyOption = {
   id: string;
@@ -60,7 +61,7 @@ export function TicketCreateDialog({
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<string>(DESIGN_TICKET_CATEGORIES[0]);
   const [priority, setPriority] = useState<DesignTicketPriority>("medium");
-  const [assigneeId, setAssigneeId] = useState(UNASSIGNED);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [assigneeTouched, setAssigneeTouched] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -81,20 +82,20 @@ export function TicketCreateDialog({
     ].sort((a, b) => a.name.localeCompare(b.name));
   }, [users, employees]);
 
-  function defaultAssigneeForCompany(nextCompanyId: string) {
+  function defaultAssigneesForCompany(nextCompanyId: string) {
     const company = companies.find((c) => c.id === nextCompanyId);
-    if (!company) return UNASSIGNED;
+    if (!company) return [];
     if (company.supportManager1Id) {
       const byId = assigneeOptions.find((o) => o.id === company.supportManager1Id);
-      if (byId) return byId.id;
+      if (byId) return [byId.id];
     }
     if (company.supportManager1?.trim()) {
       const byName = assigneeOptions.find((o) =>
         crmSalesManagerNamesMatch(company.supportManager1, o.name),
       );
-      if (byName) return byName.id;
+      if (byName) return [byName.id];
     }
-    return UNASSIGNED;
+    return [];
   }
 
   useEffect(() => {
@@ -107,21 +108,21 @@ export function TicketCreateDialog({
     setCategory(DESIGN_TICKET_CATEGORIES[0]);
     setPriority("medium");
     setAssigneeTouched(false);
-    setAssigneeId(defaultAssigneeForCompany(nextCompanyId));
+    setAssigneeIds(defaultAssigneesForCompany(nextCompanyId));
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- reset once when dialog opens
 
   useEffect(() => {
     if (!open || !companyId || assigneeTouched) return;
     // Apply Support 1 once assignee options are available (users may hydrate after open).
-    const next = defaultAssigneeForCompany(companyId);
-    if (next !== UNASSIGNED) setAssigneeId(next);
+    const next = defaultAssigneesForCompany(companyId);
+    if (next.length > 0) setAssigneeIds(next);
   }, [open, companyId, assigneeOptions, companies, assigneeTouched]);
 
   function handleCompanyChange(nextCompanyId: string) {
     setCompanyId(nextCompanyId);
     setProjectId("");
     setAssigneeTouched(false);
-    setAssigneeId(defaultAssigneeForCompany(nextCompanyId));
+    setAssigneeIds(defaultAssigneesForCompany(nextCompanyId));
   }
 
   async function submit() {
@@ -138,7 +139,8 @@ export function TicketCreateDialog({
           description: description.trim(),
           category,
           priority,
-          assigneeId: assigneeId === UNASSIGNED ? "" : assigneeId,
+          assigneeId: assigneeIds[0] ?? "",
+          assigneeIds,
         },
         actorName,
       );
@@ -219,20 +221,22 @@ export function TicketCreateDialog({
           </DesignTicketFormField>
         </div>
 
-        <DesignTicketFormField label="Assignee">
-          <DesignTicketSelect
-            value={assigneeId}
-            onChange={(v) => {
+        <DesignTicketFormField label="Assignees">
+          <MultiAssigneeSelect
+            users={assigneeOptions}
+            value={assigneeIds}
+            placeholder="Unassigned"
+            modal
+            onChange={(ids) => {
               setAssigneeTouched(true);
-              setAssigneeId(v);
+              setAssigneeIds(ids);
             }}
-            options={[
-              { value: UNASSIGNED, label: "Unassigned" },
-              ...assigneeOptions.map((o) => ({ value: o.id, label: o.name })),
-            ]}
           />
           <p className="mt-1 text-[11px] text-muted-foreground">
             Defaults to Support 1 for the selected {companyLabel.toLowerCase()} when available.
+            {assigneeIds.length > 1
+              ? ` ${formatAssigneeNames(assigneeIds, (id) => assigneeOptions.find((o) => o.id === id)?.name)}`
+              : ""}
           </p>
         </DesignTicketFormField>
 

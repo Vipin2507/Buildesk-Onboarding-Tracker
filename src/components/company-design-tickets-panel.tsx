@@ -75,9 +75,14 @@ export function CompanyDesignTicketsPanel({ companyId }: Props) {
       tickets.map((t) => ({
         ...t,
         assignee:
-          users.find((u) => u.id === t.assigneeId)?.name ??
-          employees.find((e) => e.id === t.assigneeId)?.name ??
-          "Unassigned",
+          (t.assigneeIds?.length ? t.assigneeIds : t.assigneeId ? [t.assigneeId] : [])
+            .map(
+              (id) =>
+                users.find((u) => u.id === id)?.name ??
+                employees.find((e) => e.id === id)?.name,
+            )
+            .filter(Boolean)
+            .join(", ") || "Unassigned",
       })),
     [tickets, users, employees],
   );

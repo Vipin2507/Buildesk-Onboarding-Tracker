@@ -45,7 +45,8 @@ import {
   filterCrmAccountsForUser,
 } from "@/lib/crm-account-access";
 import { filterCrmDesignTickets } from "@/lib/crm-tickets";
-import { resolveAssigneeLabel } from "@/lib/managers";
+import { resolveAssigneeLabel, resolveAssigneeName } from "@/lib/managers";
+import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
 import { cn, formatDate } from "@/lib/utils";
 import { isDesignTicketActive } from "@/stores/design-ticket-selectors";
 import {
@@ -234,7 +235,10 @@ function CrmTicketTrackingPage() {
         supportManager2: account?.supportManager2?.trim() || "",
         salesManagerName: account?.salesManagerName?.trim() || "",
         raisedByName: t.createdBy.name,
-        assigneeName: resolveAssigneeLabel(t.assigneeId, users, employees),
+        assigneeName:
+          formatAssigneeNames(designTicketAssigneeIds(t), (id) =>
+            resolveAssigneeName(id, users, employees),
+          ) || "—",
         daysOpen: daysOpenForTicket(t, now),
         categoryLabel: ticketCategoryLabel(t.category),
       };
@@ -343,7 +347,7 @@ function CrmTicketTrackingPage() {
   const unassignedPending = useMemo(
     () =>
       ticketRows.filter(
-        (t) => !t.assigneeId?.trim() && isDesignTicketActive(t.status),
+        (t) => designTicketAssigneeIds(t).length === 0 && isDesignTicketActive(t.status),
       ),
     [ticketRows],
   );

@@ -353,6 +353,8 @@ const EXTRA_COLUMNS = [
   { table: "chat_sessions", name: "idle_check_at", ddl: "TEXT" },
   { table: "design_tickets", name: "support_ticket_id", ddl: "TEXT" },
   { table: "tickets", name: "source_design_ticket_id", ddl: "TEXT" },
+  { table: "tickets", name: "assigned_user_ids_json", ddl: "TEXT NOT NULL DEFAULT '[]'" },
+  { table: "design_tickets", name: "assignee_ids_json", ddl: "TEXT NOT NULL DEFAULT '[]'" },
   { table: "payment_transactions", name: "image_file_name", ddl: "TEXT" },
   { table: "payment_transactions", name: "image_mime_type", ddl: "TEXT" },
   { table: "payment_transactions", name: "image_size_bytes", ddl: "INTEGER" },
@@ -373,6 +375,25 @@ for (const col of EXTRA_COLUMNS) {
   const sql = `ALTER TABLE ${col.table} ADD COLUMN ${col.name} ${col.ddl}`;
   console.log(`+ ${sql}`);
   sqlite.exec(sql);
+}
+
+if (tableExists("tickets") && existingColumns("tickets").has("assigned_user_ids_json")) {
+  sqlite.exec(`
+    UPDATE tickets
+    SET assigned_user_ids_json = json_array(assigned_user_id)
+    WHERE assigned_user_id IS NOT NULL
+      AND assigned_user_id != ''
+      AND (assigned_user_ids_json IS NULL OR assigned_user_ids_json = '' OR assigned_user_ids_json = '[]')
+  `);
+}
+if (tableExists("design_tickets") && existingColumns("design_tickets").has("assignee_ids_json")) {
+  sqlite.exec(`
+    UPDATE design_tickets
+    SET assignee_ids_json = json_array(assignee_id)
+    WHERE assignee_id IS NOT NULL
+      AND assignee_id != ''
+      AND (assignee_ids_json IS NULL OR assignee_ids_json = '' OR assignee_ids_json = '[]')
+  `);
 }
 
 ensurePlatformOwner(sqlite);
@@ -788,6 +809,7 @@ function ensureCrmTables() {
         priority TEXT NOT NULL,
         status TEXT NOT NULL,
         assignee_id TEXT,
+        assignee_ids_json TEXT NOT NULL DEFAULT '[]',
         support_ticket_id TEXT,
         created_by_type TEXT NOT NULL,
         created_by_name TEXT NOT NULL,

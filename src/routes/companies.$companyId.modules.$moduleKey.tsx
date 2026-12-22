@@ -26,6 +26,7 @@ import {
   useProjectStore,
 } from "@/stores";
 import { MODULE_CATALOG, getModuleLabel } from "@/data/module-catalog";
+import { ModuleCommonChecklist } from "@/components/module-common-checklist";
 import { isModuleChecklistKey, type ModuleChecklistKey } from "@/data/module-checklists";
 import type { ModuleKey, Project } from "@/types";
 import { formatRelativeTime } from "@/types/common";
@@ -202,6 +203,8 @@ function ModuleProjectsPage({
           Counted only from this module’s checklist. Post Sales progress stays on its own projects.
         </p>
       </div>
+
+      <ModuleCommonChecklist companyId={companyId} scope={{ kind: "module", moduleKey }} />
 
       {projects.length === 0 ? (
         <EmptyState
@@ -431,6 +434,10 @@ function PostSalesModulePage({
           </div>
           <PsMeter value={progress} hero />
         </section>
+
+        <div className="ps-rise ps-rise-2">
+          <ModuleCommonChecklist companyId={companyId} scope={{ kind: "post-sales" }} />
+        </div>
 
         {projects.length === 0 ? (
           <div className="ps-card ps-empty ps-rise ps-rise-3">
