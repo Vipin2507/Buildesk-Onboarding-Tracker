@@ -3328,8 +3328,8 @@ button.aa-row:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 .erp-payments-filterpanel {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: flex-end;
   gap: 8px;
   padding: 8px 13px;
@@ -3339,7 +3339,11 @@ button.aa-row:focus-visible {
 }
 .erp-payments-filterpanel label {
   display: grid;
-  gap: 8px;
+  gap: 4px;
+  min-width: 0;
+}
+.erp-payments-filterpanel .erp-payments-btn {
+  justify-self: start;
 }
 
 .erp-payments-table {
@@ -3366,17 +3370,20 @@ button.aa-row:focus-visible {
   border-color: var(--border-subtle);
 }
 .erp-payments .text-muted-foreground { color: var(--text-muted); }
-.erp-payments-filterpanel select {
+.erp-payments-filterpanel select,
+.erp-payments-filterpanel input[type="date"] {
+  width: 100%;
   height: 28px;
-  min-width: 10rem;
-  padding: 0 10px;
+  min-width: 0;
+  padding: 0 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: var(--erp-pay-micro);
 }
-.erp-payments-filterpanel select:focus {
+.erp-payments-filterpanel select:focus,
+.erp-payments-filterpanel input[type="date"]:focus {
   outline: none;
   border-color: var(--primary-500);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-500) 22%, transparent);
@@ -3687,11 +3694,13 @@ button.aa-row:focus-visible {
 
 @media (max-width: 1100px) {
   .erp-payments-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .erp-payments-filterpanel { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 767px) {
   .erp-payments { padding: 8px 13px 13px; }
   .erp-payments-kpis { grid-template-columns: 1fr 1fr; }
   .erp-payments-searchrow { flex-wrap: wrap; }
+  .erp-payments-filterpanel { grid-template-columns: 1fr 1fr; }
   .erp-pay-ledger-grid { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {

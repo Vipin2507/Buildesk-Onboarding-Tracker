@@ -6,7 +6,6 @@ import { ErpProjectPaymentLedger } from "@/components/erp/erp-project-payment-le
 import {
   ErpPayAmount,
   ErpPayChevron,
-  ErpPayCollectedBar,
   ErpPayKind,
   ErpPayNextDue,
   erpPayStatusClass,
@@ -18,7 +17,6 @@ import type { ErpCompanyPaymentListItem, ErpProjectPaymentListItem } from "@/typ
 export {
   ErpPayAmount,
   ErpPayChevron,
-  ErpPayCollectedBar,
   ErpPayKind,
   ErpPayNextDue,
   erpPayStatusClass,
@@ -32,7 +30,6 @@ export const ERP_PAYMENTS_COL = {
   deal: "w-[7.75rem]",
   received: "w-[7.75rem]",
   pending: "w-[7.75rem]",
-  collected: "w-[8.75rem]",
   status: "w-[9rem]",
   due: "w-[10.5rem]",
 } as const;
@@ -110,9 +107,6 @@ function ProjectPaymentDesktopRow({
         <td className={cn(ERP_PAYMENTS_COL.pending, "erp-pay-num whitespace-nowrap align-middle")}>
           <ErpPayAmount value={project.pendingAmount} />
         </td>
-        <td className={cn(ERP_PAYMENTS_COL.collected, "align-middle")}>
-          <ErpPayCollectedBar percent={project.collectionPercent} />
-        </td>
         <td className={cn(ERP_PAYMENTS_COL.status, "align-middle")}>
           <span className={erpPayStatusClass(project.paymentStatus)}>{project.paymentStatus}</span>
         </td>
@@ -127,7 +121,7 @@ function ProjectPaymentDesktopRow({
       <AnimatePresence initial={false}>
         {open ? (
           <tr className="erp-pay-ledger-row">
-            <td colSpan={8} className="p-0">
+            <td colSpan={7} className="p-0">
               <ProjectLedgerPanel project={project} />
             </td>
           </tr>
@@ -175,10 +169,6 @@ function ProjectPaymentMobileCard({
             <span>
               <span className="erp-pay-meta block">Pending</span>
               <ErpPayAmount value={project.pendingAmount} />
-            </span>
-            <span>
-              <span className="erp-pay-meta block">Collected</span>
-              <ErpPayCollectedBar percent={project.collectionPercent} />
             </span>
           </span>
           <span className="mt-2 flex flex-wrap items-center gap-2">

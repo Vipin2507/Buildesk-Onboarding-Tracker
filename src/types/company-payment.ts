@@ -93,6 +93,13 @@ export type ErpCompanyPaymentListItem = {
   companyName: string;
   city: string;
   commercialStatus?: string;
+  startDate?: string;
+  endDate?: string;
+  csmId?: string;
+  salesAgentId?: string;
+  onboardingManagerId?: string;
+  supportManager1Id?: string;
+  supportManager2Id?: string;
   dealSize: number;
   paymentReceived: number;
   pendingAmount: number;
