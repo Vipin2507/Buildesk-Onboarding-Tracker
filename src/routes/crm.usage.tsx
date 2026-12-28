@@ -36,6 +36,7 @@ type WindowId = "1" | "3" | "7" | "15" | "30" | "custom";
 type CardId = "all" | "using" | "quiet" | "leads" | "error" | "disconnected" | "missing";
 type UserGroupId = "all" | "0-5" | "6-10" | "11-20" | "21-50" | "51-100" | "100+";
 type ConnectionFilter = "all" | "connected" | "disconnected";
+type OnboardingSort = "default" | "newest" | "oldest";
 
 export type CrmUsageFilters = {
   windowId: WindowId;
@@ -49,6 +50,7 @@ export type CrmUsageFilters = {
   userGroupFilter: UserGroupId;
   cityFilter: string;
   connectionFilter: ConnectionFilter;
+  onboardingSort: OnboardingSort;
   query: string;
 };
 
@@ -66,6 +68,7 @@ export const CRM_USAGE_FILTER_DEFAULTS: CrmUsageFilters = {
   userGroupFilter: "all",
   cityFilter: "all",
   connectionFilter: "all",
+  onboardingSort: "default",
   query: "",
 };
 
@@ -91,6 +94,12 @@ const CONNECTION_OPTIONS: { value: ConnectionFilter; label: string }[] = [
   { value: "all", label: "All connections" },
   { value: "connected", label: "Connected" },
   { value: "disconnected", label: "Not connected" },
+];
+
+const ONBOARDING_SORT_OPTIONS: { value: OnboardingSort; label: string }[] = [
+  { value: "default", label: "Default order" },
+  { value: "newest", label: "Onboarding date · newest" },
+  { value: "oldest", label: "Onboarding date · oldest" },
 ];
 
 function matchesUserGroup(licensedUsers: number, group: UserGroupId) {
@@ -230,6 +239,7 @@ function CrmUsagePage() {
     userGroupFilter,
     cityFilter,
     connectionFilter,
+    onboardingSort,
     query,
   } = filters;
 
@@ -291,6 +301,7 @@ function CrmUsagePage() {
       userGroupFilter !== "all" ||
       cityFilter !== "all" ||
       connectionFilter !== "all" ||
+      onboardingSort !== "default" ||
       query.trim() !== "" ||
       windowId !== "7",
   );
@@ -309,6 +320,7 @@ function CrmUsagePage() {
       userGroupFilter: "all",
       cityFilter: "all",
       connectionFilter: "all",
+      onboardingSort: "default",
       query: "",
     });
   }, [setFilters]);
@@ -390,6 +402,8 @@ function CrmUsagePage() {
     leads: row.summary?.ok ? row.summary.leads : -1,
     followups: row.summary?.ok ? row.summary.followups : -1,
     bookings: row.summary?.ok && row.summary.bookings != null ? row.summary.bookings : -1,
+    siteVisits: row.summary?.ok ? row.summary.visitsConducted : -1,
+    visitsScheduled: row.summary?.ok ? row.summary.visitsScheduled : -1,
     calls: row.summary?.ok ? row.summary.calls : -1,
     activeUsers: row.summary?.ok ? row.summary.activeUsers : -1,
   }));
@@ -445,20 +459,31 @@ function CrmUsagePage() {
   const syncDot = sync?.status === "error" ? "is-bad" : sync?.status === "running" ? "is-run" : sync?.status === "done" ? "" : "is-idle";
 
   const sortedRows = useMemo(() => {
-    if (!tableSort) return tableRows;
-    const sign = tableSort.dir === "asc" ? 1 : -1;
+    if (tableSort) {
+      const sign = tableSort.dir === "asc" ? 1 : -1;
+      return [...tableRows].sort((a, b) => {
+        const av = (a as Record<string, unknown>)[tableSort.key];
+        const bv = (b as Record<string, unknown>)[tableSort.key];
+        if (typeof av === "number" && typeof bv === "number") return (av - bv) * sign;
+        return (
+          String(av ?? "").localeCompare(String(bv ?? ""), undefined, {
+            numeric: true,
+            sensitivity: "base",
+          }) * sign
+        );
+      });
+    }
+    if (onboardingSort === "default") return tableRows;
+    const sign = onboardingSort === "oldest" ? 1 : -1;
     return [...tableRows].sort((a, b) => {
-      const av = (a as Record<string, unknown>)[tableSort.key];
-      const bv = (b as Record<string, unknown>)[tableSort.key];
-      if (typeof av === "number" && typeof bv === "number") return (av - bv) * sign;
-      return (
-        String(av ?? "").localeCompare(String(bv ?? ""), undefined, {
-          numeric: true,
-          sensitivity: "base",
-        }) * sign
-      );
+      const av = a.startDate || "";
+      const bv = b.startDate || "";
+      if (!av && !bv) return a.name.localeCompare(b.name);
+      if (!av) return 1;
+      if (!bv) return -1;
+      return av.localeCompare(bv) * sign || a.name.localeCompare(b.name);
     });
-  }, [tableRows, tableSort]);
+  }, [tableRows, tableSort, onboardingSort]);
 
   const exportRows = useMemo(() => filterCrmUsageExportRows(sortedRows, query), [sortedRows, query]);
 
@@ -521,6 +546,13 @@ function CrmUsagePage() {
       patch: { connectionFilter: "all" },
     });
   }
+  if (onboardingSort !== "default") {
+    filterChips.push({
+      id: "onboarding",
+      label: optionLabel(ONBOARDING_SORT_OPTIONS, onboardingSort),
+      patch: { onboardingSort: "default" },
+    });
+  }
 
   const drawerFilters =
     Number(statusFilter !== "all") +
@@ -530,6 +562,7 @@ function CrmUsagePage() {
     Number(userGroupFilter !== "all") +
     Number(cityFilter !== "all") +
     Number(connectionFilter !== "all") +
+    Number(onboardingSort !== "default") +
     Number(windowId === "custom");
 
   function openAccount(accountId: string) {
@@ -624,7 +657,7 @@ function CrmUsagePage() {
           <input
             value={query}
             onChange={(event) => setFilters({ query: event.target.value })}
-            placeholder="Search account, city, sales, or support..."
+            placeholder="Search account, user ID, city, sales, or support..."
             aria-label="Search accounts"
           />
           {query ? (
@@ -742,6 +775,17 @@ function CrmUsagePage() {
             options={CONNECTION_OPTIONS}
           />
         </DesignTicketFilterField>
+        <DesignTicketFilterField label="Onboarding date" compact>
+          <DesignTicketSelect
+            compact
+            value={onboardingSort}
+            onChange={(value) => {
+              setTableSort(null);
+              setFilters({ onboardingSort: value as OnboardingSort });
+            }}
+            options={ONBOARDING_SORT_OPTIONS}
+          />
+        </DesignTicketFilterField>
           </div>
         </div>
       </div>
@@ -773,6 +817,7 @@ function CrmUsagePage() {
         searchQuery={query}
         searchKeys={[
           "name",
+          "userId",
           "salesManagerName",
           "supportManager1",
           "supportManager2",
@@ -807,7 +852,7 @@ function CrmUsagePage() {
             key: "name",
             header: "Account",
             sortable: true,
-            className: "w-[24%]",
+            className: "w-[22%]",
             render: (row) => {
               const coverage = row.expectedDays > 0 ? Math.min(100, Math.round((row.savedDays / row.expectedDays) * 100)) : 0;
               const complete = row.expectedDays > 0 && row.savedDays >= row.expectedDays && row.failedDays === 0;
@@ -823,7 +868,10 @@ function CrmUsagePage() {
                 .join(" · ");
               return (
                 <div className="min-w-0">
-                  <div className="usage-account" title={row.name}>{row.name}</div>
+                  <div className="usage-account" title={row.userId ? `${row.name} · ${row.userId}` : row.name}>
+                    <span>{row.name}</span>
+                    {row.userId ? <span className="usage-account-id">{row.userId}</span> : null}
+                  </div>
                   <div className="usage-meta" title={detail}>
                     <span className={stageClass(row.status)}>{crmAccountStatusLabel(row.status)}</span>
                     {detail ? <span className="usage-meta-rest">{detail}</span> : null}
@@ -890,6 +938,17 @@ function CrmUsagePage() {
             render: (row) => countCell(row.bookings),
           },
           {
+            key: "siteVisits",
+            header: "Site visits",
+            sortable: true,
+            className: "usage-num w-[8%]",
+            render: (row) => (
+              <span title={row.visitsScheduled >= 0 ? `${row.visitsScheduled} scheduled` : undefined}>
+                {countCell(row.siteVisits)}
+              </span>
+            ),
+          },
+          {
             key: "calls",
             header: "Calls",
             sortable: true,
@@ -911,7 +970,7 @@ function CrmUsagePage() {
           {
             key: "focus",
             header: "Customer success",
-            className: "w-[22%]",
+            className: "w-[16%]",
             render: (row) => (
               <div className={cn("usage-insight", usageVisual(row.tag))}>
                 <p>{row.focus}</p>

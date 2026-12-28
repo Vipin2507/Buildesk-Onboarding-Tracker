@@ -2884,13 +2884,28 @@ button.aa-row:focus-visible {
 .usage-table tbody tr:hover td:first-child { box-shadow: inset 3px 0 0 var(--primary-500); }
 
 .usage-account {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+.usage-account > span:first-child {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.usage-account-id {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .usage-meta {

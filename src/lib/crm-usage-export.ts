@@ -4,6 +4,8 @@ import { crmAccountStatusLabel } from "@/lib/crm-account-status";
 
 export type CrmUsageExportRow = {
   name: string;
+  userId: string;
+  startDate: string;
   status: string;
   city: string;
   salesManagerName: string;
@@ -14,6 +16,7 @@ export type CrmUsageExportRow = {
   leads: number;
   followups: number;
   bookings: number;
+  siteVisits: number;
   calls: number;
   tag: string;
   focus: string;
@@ -24,6 +27,8 @@ export type CrmUsageExportRow = {
 
 export type CrmUsageExportColumnId =
   | "name"
+  | "userId"
+  | "startDate"
   | "status"
   | "city"
   | "sales"
@@ -34,6 +39,7 @@ export type CrmUsageExportColumnId =
   | "leads"
   | "followups"
   | "bookings"
+  | "siteVisits"
   | "calls"
   | "tag"
   | "focus"
@@ -42,6 +48,8 @@ export type CrmUsageExportColumnId =
 
 export const CRM_USAGE_EXPORT_COLUMNS: { id: CrmUsageExportColumnId; label: string }[] = [
   { id: "name", label: "Account" },
+  { id: "userId", label: "User ID" },
+  { id: "startDate", label: "Onboarding date" },
   { id: "status", label: "Status" },
   { id: "city", label: "City" },
   { id: "sales", label: "Sales manager" },
@@ -52,6 +60,7 @@ export const CRM_USAGE_EXPORT_COLUMNS: { id: CrmUsageExportColumnId; label: stri
   { id: "leads", label: "Leads" },
   { id: "followups", label: "Follow-ups" },
   { id: "bookings", label: "Bookings" },
+  { id: "siteVisits", label: "Site visits" },
   { id: "calls", label: "Calls" },
   { id: "tag", label: "Usage status" },
   { id: "focus", label: "Customer success" },
@@ -63,6 +72,7 @@ export const CRM_USAGE_EXPORT_DEFAULT_COLUMN_IDS = CRM_USAGE_EXPORT_COLUMNS.map(
 
 const SEARCH_KEYS = [
   "name",
+  "userId",
   "salesManagerName",
   "supportManager1",
   "supportManager2",
@@ -87,6 +97,10 @@ function columnValue(row: CrmUsageExportRow, id: CrmUsageExportColumnId): string
   switch (id) {
     case "name":
       return row.name;
+    case "userId":
+      return row.userId;
+    case "startDate":
+      return row.startDate;
     case "status":
       return crmAccountStatusLabel(row.status);
     case "city":
@@ -107,6 +121,8 @@ function columnValue(row: CrmUsageExportRow, id: CrmUsageExportColumnId): string
       return metric(row.followups);
     case "bookings":
       return metric(row.bookings);
+    case "siteVisits":
+      return metric(row.siteVisits);
     case "calls":
       return metric(row.calls);
     case "tag":

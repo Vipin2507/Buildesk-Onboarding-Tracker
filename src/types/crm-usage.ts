@@ -3,6 +3,8 @@ export type CrmUsageKeySource = "portal" | "monitor" | "none";
 export type CrmUsageAccount = {
   id: string;
   name: string;
+  userId: string;
+  startDate: string;
   status: string;
   city: string;
   salesManagerName: string;

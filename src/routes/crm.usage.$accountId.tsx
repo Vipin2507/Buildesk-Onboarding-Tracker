@@ -320,6 +320,9 @@ function CrmUsageAccountPageView() {
             </Button>
             <h1 className="text-lg font-semibold tracking-tight">
               {account?.name ?? "Account usage"}
+              {account?.userId ? (
+                <span className="ml-2 text-sm font-medium text-muted-foreground">{account.userId}</span>
+              ) : null}
             </h1>
             {account ? (
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

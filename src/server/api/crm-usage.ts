@@ -50,6 +50,8 @@ function loadUsageAccounts(user: { name: string; role: string }): UsageAccount[]
     return [{
       id: account.id,
       name: account.name,
+      userId: account.userId?.trim() ?? "",
+      startDate: account.startDate?.slice(0, 10) ?? "",
       status,
       city: account.city,
       salesManagerName: account.salesManagerName ?? "",
