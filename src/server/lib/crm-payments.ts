@@ -1387,11 +1387,33 @@ export function summarizePaymentList(
   };
 }
 
+function ensureInstallmentIds(
+  db: ReturnType<typeof getDb>,
+  accountId: string,
+  installments: CrmAccountInstallment[],
+) {
+  if (installments.every((row) => row.id)) return installments;
+  const next = installments.map((row) => (row.id ? row : { ...row, id: newId() }));
+  db.update(t.crmAccounts)
+    .set({
+      installmentsJson: serializeInstallments(next),
+      installmentCount: originalInstallments(next).length || null,
+      updatedAt: nowIso(),
+    })
+    .where(eq(t.crmAccounts.id, accountId))
+    .run();
+  return next;
+}
+
 export function listAccountInstallmentsWithStatus(db: ReturnType<typeof getDb>, accountId: string) {
   const account = db.select().from(t.crmAccounts).where(eq(t.crmAccounts.id, accountId)).get();
   if (!account) return null;
+  const stored = ensureInstallmentIds(db, accountId, parseInstallmentsJson(account.installmentsJson));
   const received = getAccountPaymentReceived(db, accountId);
-  const snap = buildAccountPaymentSnapshot(account, received);
+  const snap = buildAccountPaymentSnapshot(
+    { ...account, installmentsJson: serializeInstallments(stored) },
+    received,
+  );
   return snap.installments;
 }
 
@@ -1414,10 +1436,10 @@ function persistAccountInstallments(
   return listAccountInstallmentsWithStatus(db, accountId) ?? [];
 }
 
-export function addAccountRenewalInstallment(
+export function addAccountInstallment(
   db: ReturnType<typeof getDb>,
   accountId: string,
-  input: { amount: number; dueDate: string },
+  input: { amount: number; dueDate: string; kind?: "deal" | "renewal" },
 ) {
   const account = db.select().from(t.crmAccounts).where(eq(t.crmAccounts.id, accountId)).get();
   if (!account) throw new Error("CRM account not found");
@@ -1425,14 +1447,25 @@ export function addAccountRenewalInstallment(
   if (amount <= 0) throw new Error("Installment amount must be greater than zero");
   const dueDate = input.dueDate.slice(0, 10);
   if (!dueDate) throw new Error("Due date is required");
-  if (!crmAccountHasRenewalCycle(account.paymentCycleBaseline)) {
+  const kind = input.kind === "renewal" ? "renewal" : "deal";
+  if (kind === "renewal" && !crmAccountHasRenewalCycle(account.paymentCycleBaseline)) {
     throw new Error("Renew this account from Payments before adding a renewal installment.");
   }
-  const existing = parseInstallmentsJson(account.installmentsJson);
+  const existing = ensureInstallmentIds(db, accountId, parseInstallmentsJson(account.installmentsJson));
   return persistAccountInstallments(db, accountId, [
     ...existing,
-    { id: newId(), amount, dueDate, kind: "renewal" },
+    kind === "renewal"
+      ? { id: newId(), amount, dueDate, kind: "renewal" as const }
+      : { id: newId(), amount, dueDate },
   ]);
+}
+
+export function addAccountRenewalInstallment(
+  db: ReturnType<typeof getDb>,
+  accountId: string,
+  input: { amount: number; dueDate: string },
+) {
+  return addAccountInstallment(db, accountId, { ...input, kind: "renewal" });
 }
 
 export function updateAccountInstallment(
@@ -1442,7 +1475,7 @@ export function updateAccountInstallment(
 ) {
   const account = db.select().from(t.crmAccounts).where(eq(t.crmAccounts.id, accountId)).get();
   if (!account) throw new Error("CRM account not found");
-  const existing = parseInstallmentsJson(account.installmentsJson);
+  const existing = ensureInstallmentIds(db, accountId, parseInstallmentsJson(account.installmentsJson));
   const idx = existing.findIndex((row) => row.id === input.installmentId);
   if (idx < 0) throw new Error("Installment not found");
   const amount = roundMoney(input.amount);
@@ -1461,7 +1494,7 @@ export function deleteAccountInstallment(
 ) {
   const account = db.select().from(t.crmAccounts).where(eq(t.crmAccounts.id, accountId)).get();
   if (!account) throw new Error("CRM account not found");
-  const existing = parseInstallmentsJson(account.installmentsJson);
+  const existing = ensureInstallmentIds(db, accountId, parseInstallmentsJson(account.installmentsJson));
   const target = existing.find((row) => row.id === installmentId);
   if (!target) throw new Error("Installment not found");
   return persistAccountInstallments(

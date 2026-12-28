@@ -1,11 +1,8 @@
 import { Bell, Mail, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  RenewalPaymentHistory,
-  useAccountRenewalDeals,
-} from "@/components/crm/crm-account-payment-history";
+import { useAccountRenewalDeals } from "@/components/crm/crm-account-payment-history";
 import { CrmClientPaymentReminderDialog } from "@/components/crm/crm-client-payment-reminder-dialog";
 import { CrmPaymentRemarksPanel } from "@/components/crm/crm-payment-remarks-panel";
 import {
@@ -33,6 +30,7 @@ import {
 import { refreshAutomationLogsInStore } from "@/lib/automation-log-sync";
 import { crmAccountHasRenewalCycle } from "@/lib/crm-account-renewal";
 import type { CrmPaymentsSearch } from "@/lib/crm-payments-search";
+import { financialYearLabel, financialYearStartFromYmd } from "@/lib/crm-renewal-years";
 import { cn, formatDate } from "@/lib/utils";
 
 type PaymentRow = {
@@ -69,9 +67,17 @@ type Props = {
   row: PaymentRow;
   search: CrmPaymentsSearch;
   onRenew?: () => void;
+  entryAction?: "payment" | "installment" | null;
+  onEntryActionHandled?: () => void;
 };
 
-export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
+export function CrmPaymentsExpandedRow({
+  row,
+  search,
+  onRenew,
+  entryAction,
+  onEntryActionHandled,
+}: Props) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editInitial, setEditInitial] = useState<PaymentDialogInitial | null>(null);
   const [installmentDialogOpen, setInstallmentDialogOpen] = useState(false);
@@ -102,13 +108,16 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
   }
 
   function openAddInstallment() {
-    if (!crmAccountHasRenewalCycle(row.paymentCycleBaseline)) {
-      toast.error("Renew this account from Payments before adding a renewal installment.");
-      return;
-    }
     setInstallmentInitial(null);
     setInstallmentDialogOpen(true);
   }
+
+  useEffect(() => {
+    if (!entryAction) return;
+    if (entryAction === "payment") openCreate();
+    if (entryAction === "installment") openAddInstallment();
+    onEntryActionHandled?.();
+  }, [entryAction]);
 
   function openEditInstallment(inst: { id?: string; amount: number; dueDate: string }) {
     if (!inst.id) return;
@@ -171,18 +180,17 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
             Installment schedule
           </h4>
           <div className="flex flex-wrap gap-1">
-            {renewed ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1 px-2 text-[11px]"
-                onClick={openAddInstallment}
-              >
-                <Plus className="h-3 w-3" />
-                Add installment
-              </Button>
-            ) : onRenew ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-[11px]"
+              onClick={openAddInstallment}
+            >
+              <Plus className="h-3 w-3" />
+              Add installment
+            </Button>
+            {!renewed && onRenew ? (
               <Button
                 type="button"
                 size="sm"
@@ -220,19 +228,13 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
           <p className="py-2 text-xs text-muted-foreground">Loading schedule…</p>
         ) : installments.length === 0 ? (
           <p className="py-2 text-xs text-muted-foreground">
-            {renewed
-              ? "No installments configured. Add a renewal installment to schedule the next due."
-              : onRenew
-                ? "Renew this account before adding a renewal installment."
-                : "Renew this account from Payments when the renewal window opens, then add the installment."}
+            No installments configured. Add a deal installment to schedule the next due.
           </p>
         ) : (
           <>
             {!renewed ? (
               <p className="mb-2 text-xs text-muted-foreground">
-                {onRenew
-                  ? "Renew this account before adding a renewal installment."
-                  : "Renew this account from Payments when the renewal window opens, then add the installment."}
+                Deal installments can be added, edited, or removed here. Renewal installments become available after the account is renewed.
               </p>
             ) : null}
           <div className="overflow-x-auto rounded-md border border-border">
@@ -281,7 +283,7 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
                       </div>
                     </td>
                     <td className="px-2 py-1.5 text-right">
-                      {inst.id && inst.kind === "renewal" ? (
+                      {inst.id ? (
                         <div className="flex justify-end gap-0.5">
                           <Button
                             type="button"
@@ -333,76 +335,103 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
             Record payment
           </Button>
         </div>
+        {renewalDeals.length > 0 ? (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {renewalDeals.map((deal) => (
+              <span
+                key={deal.fyStartYear}
+                className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground"
+              >
+                {deal.label} · {formatInr(deal.dealValue)}
+                {deal.isRenewal ? " · Renewal" : ""}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {transactionsQuery.isLoading && transactions.length === 0 ? (
           <p className="py-2 text-xs text-muted-foreground">Loading payments…</p>
-        ) : transactions.length === 0 && renewalDeals.length === 0 ? (
-          <p className="py-2 text-xs text-muted-foreground">No payments recorded yet.</p>
+        ) : transactions.length === 0 ? (
+          <p className="py-2 text-xs text-muted-foreground">No payment entries yet. Record a payment to start the ledger.</p>
         ) : (
-          <ul className="divide-y divide-border rounded-md border border-border bg-card">
-            <RenewalPaymentHistory
-              transactions={transactions}
-              deals={renewalDeals}
-              renderTransaction={(txn) => (
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <div className="text-xs font-medium tabular-nums">{formatInr(txn.amount)}</div>
-                      {txn.isRenewal ? (
-                        <Badge
-                          variant="outline"
-                          className="rounded-md border-violet-500/30 bg-violet-500/10 px-1.5 py-0 text-[10px] font-medium text-violet-700 dark:text-violet-400"
-                        >
-                          {txn.dealAmount && txn.dealAmount > 0.01
-                            ? `Renewal ${formatInr(txn.renewalAmount ?? 0)}`
-                            : "Renewal"}
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">{formatDate(txn.paidDate)}</div>
-                    {txn.note ? (
-                      <div className="mt-0.5 truncate text-[10px] text-muted-foreground">{txn.note}</div>
-                    ) : null}
-                    {txn.image ? (
-                      <a
-                        href={txn.image.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-1.5 block overflow-hidden rounded border border-border"
-                      >
-                        <img
-                          src={txn.image.url}
-                          alt={txn.image.fileName}
-                          className="max-h-28 w-full object-contain bg-muted/20"
-                        />
-                      </a>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 gap-0.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 w-7 p-0 text-muted-foreground"
-                      aria-label="Edit payment"
-                      onClick={() => openEdit(txn)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                      aria-label="Delete payment"
-                      onClick={() => setDeleteTarget({ id: txn.id, amount: txn.amount })}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-            />
-          </ul>
+          <div className="overflow-x-auto rounded-md border border-border bg-card">
+            <table className="w-full min-w-[320px] text-xs">
+              <thead className="bg-muted/40 text-muted-foreground">
+                <tr>
+                  <th className="px-2 py-1.5 text-left font-medium">Date</th>
+                  <th className="px-2 py-1.5 text-left font-medium">Amount</th>
+                  <th className="px-2 py-1.5 text-left font-medium">Note</th>
+                  <th className="px-2 py-1.5 text-right font-medium"> </th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.map((txn) => {
+                  const fy = financialYearStartFromYmd(txn.paidDate);
+                  return (
+                    <tr key={txn.id} className="border-t border-border/60 align-top">
+                      <td className="px-2 py-1.5">
+                        <div>{formatDate(txn.paidDate)}</div>
+                        {fy != null ? (
+                          <div className="text-[10px] text-muted-foreground">{financialYearLabel(fy)}</div>
+                        ) : null}
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <div className="font-medium tabular-nums">{formatInr(txn.amount)}</div>
+                        {txn.isRenewal ? (
+                          <Badge
+                            variant="outline"
+                            className="mt-1 rounded-md border-violet-500/30 bg-violet-500/10 px-1.5 py-0 text-[10px] font-medium text-violet-700 dark:text-violet-400"
+                          >
+                            {txn.dealAmount && txn.dealAmount > 0.01
+                              ? `Renewal ${formatInr(txn.renewalAmount ?? 0)}`
+                              : "Renewal"}
+                          </Badge>
+                        ) : null}
+                        {txn.image ? (
+                          <a
+                            href={txn.image.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 block text-[10px] text-primary hover:underline"
+                          >
+                            {txn.image.fileName}
+                          </a>
+                        ) : null}
+                      </td>
+                      <td className="max-w-[10rem] px-2 py-1.5 text-muted-foreground">
+                        <div className="truncate" title={txn.note}>
+                          {txn.note || "—"}
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5 text-right">
+                        <div className="flex justify-end gap-0.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-muted-foreground"
+                            aria-label="Edit payment"
+                            onClick={() => openEdit(txn)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                            aria-label="Delete payment"
+                            onClick={() => setDeleteTarget({ id: txn.id, amount: txn.amount })}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -448,6 +477,7 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
         }}
         accountName={row.accountName}
         initial={installmentInitial}
+        renewalAllowed={renewed}
         onSubmit={async (input) => {
           if (installmentInitial) {
             await updateInstallment.mutateAsync({
@@ -461,6 +491,7 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
               accountId: row.id,
               amount: input.amount,
               dueDate: input.dueDate,
+              kind: input.kind,
             });
           }
         }}
@@ -489,7 +520,7 @@ export function CrmPaymentsExpandedRow({ row, search, onRenew }: Props) {
         title="Delete installment?"
         description={
           deleteInstallment
-            ? `Remove the ${formatInr(deleteInstallment.amount)} renewal installment from this schedule?`
+            ? `Remove the ${formatInr(deleteInstallment.amount)} installment from this schedule?`
             : undefined
         }
         onConfirm={() => {

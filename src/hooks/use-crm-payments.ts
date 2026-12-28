@@ -261,8 +261,12 @@ export function useAddCrmPaymentInstallment(search: CrmPaymentsSearch) {
   const filters = toFilters(search);
 
   return useMutation({
-    mutationFn: (input: { accountId: string; amount: number; dueDate: string }) =>
-      addCrmPaymentInstallment({ data: input }),
+    mutationFn: (input: {
+      accountId: string;
+      amount: number;
+      dueDate: string;
+      kind?: "deal" | "renewal";
+    }) => addCrmPaymentInstallment({ data: input }),
     onSuccess: (_data, variables) => {
       invalidatePaymentAccount(queryClient, filters, variables.accountId);
     },

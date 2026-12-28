@@ -12,12 +12,16 @@ export type InstallmentDialogInitial = {
   dueDate: string;
 };
 
+type InstallmentKind = "deal" | "renewal";
+
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   accountName: string;
   initial?: InstallmentDialogInitial | null;
-  onSubmit: (input: { amount: number; dueDate: string }) => Promise<void>;
+  /** Renewal installments are only available after the account is renewed. */
+  renewalAllowed?: boolean;
+  onSubmit: (input: { amount: number; dueDate: string; kind: InstallmentKind }) => Promise<void>;
 };
 
 export function CrmPaymentInstallmentDialog({
@@ -25,12 +29,14 @@ export function CrmPaymentInstallmentDialog({
   onOpenChange,
   accountName,
   initial,
+  renewalAllowed = false,
   onSubmit,
 }: Props) {
   const isEdit = Boolean(initial);
   const today = new Date().toISOString().slice(0, 10);
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState(today);
+  const [kind, setKind] = useState<InstallmentKind>("deal");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -41,8 +47,9 @@ export function CrmPaymentInstallmentDialog({
     } else {
       setAmount("");
       setDueDate(today);
+      setKind(renewalAllowed ? "renewal" : "deal");
     }
-  }, [open, initial, today]);
+  }, [open, initial, today, renewalAllowed]);
 
   async function handleSubmit() {
     const value = Number(amount);
@@ -56,9 +63,9 @@ export function CrmPaymentInstallmentDialog({
     }
     setSaving(true);
     try {
-      await onSubmit({ amount: value, dueDate });
+      await onSubmit({ amount: value, dueDate, kind: isEdit ? "deal" : kind });
       onOpenChange(false);
-      toast.success(isEdit ? "Installment updated" : "Renewal installment added");
+      toast.success(isEdit ? "Installment updated" : "Installment added");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to save installment");
     } finally {
@@ -79,8 +86,39 @@ export function CrmPaymentInstallmentDialog({
         <p className="text-xs text-muted-foreground">
           {isEdit
             ? "Update this installment amount or due date."
-            : "Add a renewal installment for the next billing cycle. This is not counted against the original deal value."}
+            : "Add a deal installment against the current contract, or a renewal installment for the next cycle."}
         </p>
+        {isEdit ? null : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setKind("deal")}
+              className={`rounded-lg border px-3 py-2 text-left ${
+                kind === "deal" ? "border-primary bg-primary/5" : "border-border"
+              }`}
+            >
+              <span className="block text-sm font-medium">Deal installment</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                Counts against the current deal.
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={!renewalAllowed}
+              onClick={() => setKind("renewal")}
+              className={`rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50 ${
+                kind === "renewal" ? "border-primary bg-primary/5" : "border-border"
+              }`}
+            >
+              <span className="block text-sm font-medium">Renewal installment</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                {renewalAllowed
+                  ? "Extra due after the original deal."
+                  : "Renew the account before adding this."}
+              </span>
+            </button>
+          </div>
+        )}
         <div>
           <Label htmlFor="renewal-installment-amount">Amount (₹)</Label>
           <Input

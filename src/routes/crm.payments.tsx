@@ -241,6 +241,10 @@ function CrmPaymentsPage() {
 
   const [searchDraft, setSearchDraft] = useState(search.search ?? "");
   const [expandedRowIds, setExpandedRowIds] = useState<Set<string>>(() => new Set());
+  const [entryAction, setEntryAction] = useState<{
+    accountId: string;
+    action: "payment" | "installment";
+  } | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkPaymentOpen, setBulkPaymentOpen] = useState(false);
   const [executiveDigestOpen, setExecutiveDigestOpen] = useState(false);
@@ -898,6 +902,8 @@ function CrmPaymentsPage() {
               <CrmPaymentsExpandedRow
                 row={r}
                 search={search}
+                entryAction={entryAction?.accountId === r.id ? entryAction.action : null}
+                onEntryActionHandled={() => setEntryAction(null)}
                 onRenew={
                   isCrmAccountInRenewalWindow({ endDate: r.renewalDate })
                     ? () => setRenewAccountId(r.id)
@@ -926,6 +932,24 @@ function CrmPaymentsPage() {
                     className="w-44"
                     onClick={(e) => e.stopPropagation()}
                   >
+                    <DropdownMenuItem
+                      className="text-xs"
+                      onClick={() => {
+                        setExpandedRowIds((prev) => new Set(prev).add(r.id));
+                        setEntryAction({ accountId: r.id, action: "payment" });
+                      }}
+                    >
+                      Record payment
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="text-xs"
+                      onClick={() => {
+                        setExpandedRowIds((prev) => new Set(prev).add(r.id));
+                        setEntryAction({ accountId: r.id, action: "installment" });
+                      }}
+                    >
+                      Add installment
+                    </DropdownMenuItem>
                     {canRenew ? (
                       <DropdownMenuItem onClick={() => setRenewAccountId(r.id)} className="text-xs">
                         Renew

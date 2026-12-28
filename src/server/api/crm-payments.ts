@@ -26,7 +26,7 @@ import {
   updatePaymentTransaction,
   deletePaymentTransaction,
   listAccountInstallmentsWithStatus,
-  addAccountRenewalInstallment,
+  addAccountInstallment,
   updateAccountInstallment,
   deleteAccountInstallment,
   listAccountPaymentRemarks,
@@ -192,6 +192,7 @@ export const addCrmPaymentInstallment = createServerFn({ method: "POST" })
         accountId: z.string().min(1),
         amount: z.coerce.number().positive(),
         dueDate: z.string().min(1),
+        kind: z.enum(["deal", "renewal"]).optional(),
       })
       .parse(data),
   )
@@ -199,9 +200,10 @@ export const addCrmPaymentInstallment = createServerFn({ method: "POST" })
     const user = requireUser();
     assertCanViewAccountId(user, data.accountId);
     const db = getDb();
-    return addAccountRenewalInstallment(db, data.accountId, {
+    return addAccountInstallment(db, data.accountId, {
       amount: data.amount,
       dueDate: data.dueDate,
+      kind: data.kind,
     });
   });
 
