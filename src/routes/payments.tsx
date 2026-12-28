@@ -18,7 +18,7 @@ import {
   erpPayVisibleCity,
 } from "@/components/erp/erp-payments-visual";
 import { erpPaymentsKeys, useErpCompanyPaymentsList } from "@/hooks/use-erp-payments";
-import { downloadErpPaymentsCsv } from "@/lib/erp-payments-export";
+import { downloadErpPaymentsExcel } from "@/lib/erp-payments-export";
 import {
   erpPaymentsSearchSchema,
   parseErpPaymentStatusTab,
@@ -345,8 +345,8 @@ function ErpPaymentsPage() {
       toast.error("Nothing to export");
       return;
     }
-    downloadErpPaymentsCsv(filteredRows);
-    toast.success(`Exported ${filteredRows.length} companies`);
+    const exported = downloadErpPaymentsExcel(filteredRows);
+    toast.success(`Exported ${exported} ${exported === 1 ? "row" : "rows"} to Excel`);
   }
 
   return (
@@ -370,7 +370,7 @@ function ErpPaymentsPage() {
             disabled={filteredRows.length === 0}
           >
             <Download className="h-3.5 w-3.5" />
-            Export
+            Export Excel
           </button>
           <button
             type="button"
