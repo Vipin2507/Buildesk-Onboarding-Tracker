@@ -18,6 +18,8 @@ export const users = sqliteTable("users", {
   platformOwner: integer("platform_owner", { mode: "boolean" }).notNull().default(false),
   /** Tech-team login that opens only the Command Center support desk. */
   techDesk: integer("tech_desk", { mode: "boolean" }).notNull().default(false),
+  /** Tech admin sees every Support Desk ticket. Executives see assigned tickets only. */
+  techAdmin: integer("tech_admin", { mode: "boolean" }).notNull().default(false),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   avatarUrl: text("avatar_url"),
   phone: text("phone"),

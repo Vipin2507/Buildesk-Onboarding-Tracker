@@ -386,6 +386,7 @@ const techDeskUserInput = z.object({
   workEmail: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional(),
   active: z.boolean(),
+  techAdmin: z.boolean().optional(),
   password: z.string().optional(),
 });
 

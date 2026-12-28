@@ -45,7 +45,12 @@ import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
-import { isTechDeskAssignee, isTechDeskUser } from "@/lib/product-scope";
+import {
+  isTechDeskAdmin,
+  isTechDeskAssignee,
+  isTechDeskLimitedUser,
+  techDeskSelfAssignIds,
+} from "@/lib/product-scope";
 import {
   formatAssigneeNames,
   ticketHasAssignee,
@@ -251,7 +256,7 @@ function TechSupportDeskPage() {
   );
 
   const tickets = useMemo(() => {
-    if (!isTechDeskUser(currentUser)) return allTickets;
+    if (!isTechDeskLimitedUser(currentUser)) return allTickets;
     return allTickets.filter((ticket) => ticketHasAssignee(ticket, currentUser?.id));
   }, [allTickets, currentUser]);
   const techUsers = useMemo(
@@ -389,8 +394,8 @@ function TechSupportDeskPage() {
       raisedOn: today,
       eta: today,
       developerId: currentUser?.id ?? "",
-      assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
-      assignedUserIds: currentUser?.techDesk && currentUser.id ? [currentUser.id] : undefined,
+      assignedUserId: techDeskSelfAssignIds(currentUser)?.[0],
+      assignedUserIds: techDeskSelfAssignIds(currentUser),
     });
     const ticket = await waitForCreatedTicket(draft.id);
     if (!ticket) {
@@ -426,7 +431,12 @@ function TechSupportDeskPage() {
             <div>
               <h1 className="text-base font-semibold tracking-tight">Tech Support</h1>
               <p className="text-xs text-muted-foreground">
-                ERP and CRM tickets · {filtered.length} shown
+                {isTechDeskAdmin(currentUser)
+                  ? "All ERP and CRM tickets"
+                  : isTechDeskLimitedUser(currentUser)
+                    ? "Tickets assigned to you"
+                    : "ERP and CRM tickets"}{" "}
+                · {filtered.length} shown
               </p>
             </div>
           </div>
@@ -525,7 +535,7 @@ function TechSupportDeskPage() {
             ]}
           />
         </DesignTicketFilterField>
-        {isTechDeskUser(currentUser) ? null : (
+        {isTechDeskLimitedUser(currentUser) ? null : (
           <DesignTicketFilterField label="Assignee">
             <DesignTicketSelect
               compact
@@ -544,9 +554,9 @@ function TechSupportDeskPage() {
       <div ref={tableRef}>
         {tickets.length === 0 ? (
           <EmptyState
-            title={isTechDeskUser(currentUser) ? "No tickets assigned to you" : "No support tickets yet"}
+            title={isTechDeskLimitedUser(currentUser) ? "No tickets assigned to you" : "No support tickets yet"}
             description={
-              isTechDeskUser(currentUser)
+              isTechDeskLimitedUser(currentUser)
                 ? "Tickets assigned to you from ERP or CRM Support Desk appear here."
                 : "ERP and CRM support tickets appear here for the tech team."
             }

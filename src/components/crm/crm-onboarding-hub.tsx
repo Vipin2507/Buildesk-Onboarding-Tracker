@@ -75,6 +75,7 @@ import { calcChecklistProgress } from "@/lib/checklist";
 import { portalPublicCreateUrl } from "@/lib/design-ticket-portal";
 import { resolveCrmMigrationCatalog } from "@/lib/crm-migration-catalog";
 import { resolveCrmTrainingCatalogForCompany } from "@/lib/crm-training-catalog";
+import { techDeskSelfAssignIds } from "@/lib/product-scope";
 import { cn, formatDate } from "@/lib/utils";
 import { isTicketOpen } from "@/lib/tickets";
 import {
@@ -769,8 +770,8 @@ function TicketsTab({ companyId }: { companyId: string }) {
               raisedOn: today,
               eta: today,
               developerId: currentUser?.id ?? "",
-              assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
-              assignedUserIds: currentUser?.techDesk && currentUser.id ? [currentUser.id] : undefined,
+              assignedUserId: techDeskSelfAssignIds(currentUser)?.[0],
+              assignedUserIds: techDeskSelfAssignIds(currentUser),
             });
             setTitle("");
             setDescription("");

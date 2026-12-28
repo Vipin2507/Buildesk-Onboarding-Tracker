@@ -34,7 +34,7 @@ import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { CRM_TICKET_PROJECT_ID, filterCrmTickets } from "@/lib/crm-tickets";
-import { isTechDeskAssignee } from "@/lib/product-scope";
+import { isTechDeskAssignee, techDeskSelfAssignIds } from "@/lib/product-scope";
 import { formatAssigneeNames, ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import { isTicketOpen } from "@/lib/tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
@@ -248,8 +248,8 @@ function CrmSupportDeskPage() {
       raisedOn: today,
       eta: today,
       developerId: currentUser?.id ?? "",
-      assignedUserId: currentUser?.techDesk ? currentUser.id : undefined,
-      assignedUserIds: currentUser?.techDesk && currentUser.id ? [currentUser.id] : undefined,
+      assignedUserId: techDeskSelfAssignIds(currentUser)?.[0],
+      assignedUserIds: techDeskSelfAssignIds(currentUser),
     });
     const ticket = await waitForCreatedTicket(draft.id);
     if (!ticket) {

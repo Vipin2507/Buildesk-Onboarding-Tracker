@@ -104,6 +104,9 @@ export function ensureTechDeskSchema() {
   if (!columns.some((column) => column.name === "tech_desk")) {
     sqlite.exec(`ALTER TABLE users ADD COLUMN tech_desk INTEGER NOT NULL DEFAULT 0`);
   }
+  if (!columns.some((column) => column.name === "tech_admin")) {
+    sqlite.exec(`ALTER TABLE users ADD COLUMN tech_admin INTEGER NOT NULL DEFAULT 0`);
+  }
   schemaReady = true;
 }
 
@@ -444,6 +447,7 @@ export async function saveTechDeskUser(input: {
   workEmail?: string;
   phone?: string;
   active: boolean;
+  techAdmin?: boolean;
   password?: string;
 }) {
   const actor = requirePlatformOwner();
@@ -467,11 +471,12 @@ export async function saveTechDeskUser(input: {
         workEmail,
         phone: input.phone?.trim() || null,
         active: input.active,
-        role: "Viewer",
+        role: input.techAdmin ? "Tech Admin" : "Viewer",
         productScope: "erp",
         techDesk: true,
+        techAdmin: Boolean(input.techAdmin),
         department: "Tech",
-        jobTitle: row.jobTitle || "Tech support",
+        jobTitle: input.techAdmin ? "Tech admin" : "Tech support",
         updatedAt: now,
       })
       .where(eq(users.id, row.id))
@@ -502,13 +507,14 @@ export async function saveTechDeskUser(input: {
       email,
       workEmail,
       passwordHash,
-      role: "Viewer",
+      role: input.techAdmin ? "Tech Admin" : "Viewer",
       productScope: "erp",
       platformOwner: false,
       techDesk: true,
+      techAdmin: Boolean(input.techAdmin),
       active: input.active,
       phone: input.phone?.trim() || null,
-      jobTitle: "Tech support",
+      jobTitle: input.techAdmin ? "Tech admin" : "Tech support",
       department: "Tech",
       notifyEmail: true,
       notifyInApp: true,
@@ -548,8 +554,20 @@ function ticketClientName(ticket: Pick<Ticket, "projectId" | "companyId">) {
   return getDb().select().from(companies).where(eq(companies.id, ticket.companyId)).get()?.name ?? "ERP company";
 }
 
-export function isTechDeskExecutive(user: { techDesk?: boolean | number | null; platformOwner?: boolean | number | null }) {
-  return Boolean(user.techDesk) && !user.platformOwner;
+export function isTechDeskAdmin(user: {
+  techDesk?: boolean | number | null;
+  techAdmin?: boolean | number | null;
+  platformOwner?: boolean | number | null;
+}) {
+  return Boolean(user.techDesk) && Boolean(user.techAdmin) && !user.platformOwner;
+}
+
+export function isTechDeskExecutive(user: {
+  techDesk?: boolean | number | null;
+  techAdmin?: boolean | number | null;
+  platformOwner?: boolean | number | null;
+}) {
+  return Boolean(user.techDesk) && !user.platformOwner && !user.techAdmin;
 }
 
 export function listActiveTechDeskAssignees() {
@@ -573,7 +591,12 @@ export function requireTechDeskAssignee(userId: string | null | undefined) {
 }
 
 export function assertTechDeskTicketAccess(
-  user: { id: string; techDesk?: boolean | number | null; platformOwner?: boolean | number | null },
+  user: {
+    id: string;
+    techDesk?: boolean | number | null;
+    techAdmin?: boolean | number | null;
+    platformOwner?: boolean | number | null;
+  },
   ticket: {
     assignedUserId?: string | null;
     assignedUserIds?: string[] | null;

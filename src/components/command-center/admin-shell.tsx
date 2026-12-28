@@ -112,7 +112,9 @@ function Shell({ children }: { children: React.ReactNode }) {
           {techOnly ? (
             <div className="min-w-0 flex-1">
               <div className="text-sm font-semibold">Tech Support</div>
-              <div className="text-[11px] text-slate-500">ERP and CRM tickets</div>
+              <div className="text-[11px] text-slate-500">
+                {user?.techAdmin ? "All ERP and CRM tickets" : "Assigned ERP and CRM tickets"}
+              </div>
             </div>
           ) : (
           <div className="relative min-w-[220px] flex-1">

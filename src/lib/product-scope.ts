@@ -10,11 +10,33 @@ export function isTechDeskUser(
   return Boolean(user?.techDesk) && !user?.platformOwner;
 }
 
+/** Tech admin sees every Support Desk ticket. */
+export function isTechDeskAdmin(
+  user: Pick<User, "techDesk" | "techAdmin" | "platformOwner"> | null | undefined,
+): boolean {
+  return isTechDeskUser(user) && Boolean(user?.techAdmin);
+}
+
+/** Tech executive sees only tickets assigned to them. */
+export function isTechDeskLimitedUser(
+  user: Pick<User, "techDesk" | "techAdmin" | "platformOwner"> | null | undefined,
+): boolean {
+  return isTechDeskUser(user) && !isTechDeskAdmin(user);
+}
+
 /** Active tech-team logins that can own Support Desk tickets. */
 export function isTechDeskAssignee(
   user: Pick<User, "active" | "techDesk"> | null | undefined,
 ): boolean {
   return Boolean(user?.active && user.techDesk);
+}
+
+/** Executives auto-own tickets they create. Tech admins choose assignees. */
+export function techDeskSelfAssignIds(
+  user: Pick<User, "id" | "techDesk" | "techAdmin" | "platformOwner"> | null | undefined,
+): string[] | undefined {
+  if (!user?.id || !isTechDeskLimitedUser(user)) return undefined;
+  return [user.id];
 }
 
 export function homePathForUser(

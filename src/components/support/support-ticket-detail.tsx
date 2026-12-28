@@ -22,7 +22,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { copyTextToClipboard } from "@/lib/copy-to-clipboard";
 import { CRM_TICKET_PROJECT_ID, isCrmTicket } from "@/lib/crm-tickets";
-import { isTechDeskAssignee, isTechDeskUser } from "@/lib/product-scope";
+import { isTechDeskAssignee, isTechDeskLimitedUser } from "@/lib/product-scope";
 import { formatAssigneeNames, ticketHasAssignee, ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
@@ -134,7 +134,7 @@ export function SupportTicketDetailPage({
   const missing =
     !ticket ||
     (desk === "crm" && !isCrmTicket(ticket)) ||
-    (desk === "tech" && isTechDeskUser(currentUser) && !ticketHasAssignee(ticket, currentUser?.id));
+    (desk === "tech" && isTechDeskLimitedUser(currentUser) && !ticketHasAssignee(ticket, currentUser?.id));
 
   if (loading) return <DetailPageSkeleton />;
   if (missing) {

@@ -54,7 +54,7 @@ export function SettingsPage() {
       </div>
 
       {owner ? (
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="flex gap-0.5 overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-white/10 dark:bg-white/5">
           {TABS.map((item) => {
             const Icon = item.icon;
             const selected = tab === item.id;
@@ -64,24 +64,14 @@ export function SettingsPage() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  "flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                  "inline-flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium",
                   selected
-                    ? "border-[#009bff]/40 bg-white shadow-sm ring-1 ring-[#009bff]/20 dark:bg-[#0E1C33]"
-                    : "border-slate-200 bg-white/70 hover:border-[#009bff]/30 dark:border-white/10 dark:bg-[#0E1C33]/70",
+                    ? "bg-white text-slate-900 shadow-sm dark:bg-[#0E1C33] dark:text-white"
+                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200",
                 )}
               >
-                <span
-                  className={cn(
-                    "flex h-9 w-9 items-center justify-center rounded-lg",
-                    selected ? "bg-[#009bff] text-white" : "bg-slate-100 text-slate-500 dark:bg-white/10",
-                  )}
-                >
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span>
-                  <span className="block text-sm font-semibold">{item.label}</span>
-                  <span className="block text-[11px] text-slate-500">{item.hint}</span>
-                </span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}

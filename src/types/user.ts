@@ -23,6 +23,8 @@ export type User = Timestamps & {
   platformOwner?: boolean;
   /** Tech-team login limited to the Command Center support desk. */
   techDesk?: boolean;
+  /** Tech admin sees every Support Desk ticket. */
+  techAdmin?: boolean;
   /** Data URL or remote URL for avatar. */
   avatarUrl?: string;
   phone?: string;

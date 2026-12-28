@@ -33,6 +33,9 @@ export function getSqlite() {
     if (!columns.some((column) => column.name === "tech_desk")) {
       _sqlite.exec(`ALTER TABLE users ADD COLUMN tech_desk INTEGER NOT NULL DEFAULT 0`);
     }
+    if (!columns.some((column) => column.name === "tech_admin")) {
+      _sqlite.exec(`ALTER TABLE users ADD COLUMN tech_admin INTEGER NOT NULL DEFAULT 0`);
+    }
   }
   const ticketTable = _sqlite
     .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='tickets'`)
