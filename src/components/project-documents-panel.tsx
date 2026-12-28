@@ -1,9 +1,10 @@
+import { useMemo } from "react";
 import { FileText } from "lucide-react";
 import { toast } from "sonner";
 
 import { Switch } from "@/components/ui/switch";
 import { DOCUMENT_TEMPLATE_NAMES } from "@/data/constants";
-import { useOnboardingStore } from "@/stores";
+import { useMasterStore, useOnboardingStore } from "@/stores";
 
 type Props = {
   projectId: string;
@@ -12,6 +13,15 @@ type Props = {
 export function ProjectDocumentsPanel({ projectId }: Props) {
   const checklistItems = useOnboardingStore((s) => s.checklistItems);
   const setDocumentRequired = useOnboardingStore((s) => s.setDocumentRequired);
+  const templates = useMasterStore((s) => s.templates);
+
+  const catalog = useMemo(() => {
+    const enabled = [...templates]
+      .filter((template) => template.enabled)
+      .sort((a, b) => a.order - b.order)
+      .map((template) => ({ name: template.name, category: template.category }));
+    return enabled.length > 0 ? enabled : DOCUMENT_TEMPLATE_NAMES;
+  }, [templates]);
 
   const requiredNames = new Set(
     checklistItems
@@ -39,7 +49,7 @@ export function ProjectDocumentsPanel({ projectId }: Props) {
       </div>
 
       <div className="space-y-1.5 p-2.5 md:hidden">
-        {DOCUMENT_TEMPLATE_NAMES.map((doc, index) => {
+        {catalog.map((doc, index) => {
           const required = requiredNames.has(doc.name);
           return (
             <div key={doc.name} className="flex items-center gap-2.5 rounded-lg border border-border px-2.5 py-2">
@@ -74,7 +84,7 @@ export function ProjectDocumentsPanel({ projectId }: Props) {
             </tr>
           </thead>
           <tbody>
-            {DOCUMENT_TEMPLATE_NAMES.map((doc, index) => {
+            {catalog.map((doc, index) => {
               const required = requiredNames.has(doc.name);
               return (
                 <tr key={doc.name} className="border-b border-border last:border-0">

@@ -1274,6 +1274,11 @@ async function persistChecklistCatalog() {
   await persistMasterConfigNow();
 }
 
+async function persistMasterCatalog() {
+  const { persistMasterConfigNow } = await import("@/lib/config-persistence");
+  await persistMasterConfigNow();
+}
+
 function ChecklistPanel() {
   const items = useMasterStore((s) => s.checklistItems);
   const addChecklistItem = useMasterStore((s) => s.addChecklistItem);
@@ -1624,12 +1629,15 @@ function TemplatesPanel() {
     };
     if (editing) {
       updateTemplate(editing.id, payload);
-      toast.success("Template updated");
     } else {
       addTemplate(payload);
-      toast.success("Template added");
     }
     setModalOpen(false);
+    void persistMasterCatalog()
+      .then(() => toast.success(editing ? "Template updated" : "Template added"))
+      .catch((err) =>
+        toast.error(err instanceof Error ? err.message : "Could not save template catalog"),
+      );
   }
 
   return (
@@ -1661,9 +1669,28 @@ function TemplatesPanel() {
                 <td className="px-2.5 py-1.5"><Pill tone={t.enabled ? "success" : "muted"}>{t.enabled ? "Enabled" : "Off"}</Pill></td>
                 <td className="px-2.5 py-1.5">
                   <div className="flex items-center justify-end gap-0.5">
-                  <MasterToggle enabled={t.enabled} onClick={() => updateTemplate(t.id, { enabled: !t.enabled })} />
+                  <MasterToggle
+                    enabled={t.enabled}
+                    onClick={() => {
+                      updateTemplate(t.id, { enabled: !t.enabled });
+                      void persistMasterCatalog().catch((err) =>
+                        toast.error(err instanceof Error ? err.message : "Could not save template catalog"),
+                      );
+                    }}
+                  />
                   <MasterIconButton label="Edit template" onClick={() => openEdit(t)}><Pencil /></MasterIconButton>
-                  <MasterIconButton label="Delete template" destructive onClick={() => { deleteTemplate(t.id); toast.success("Deleted"); }}><Trash2 /></MasterIconButton>
+                  <MasterIconButton
+                    label="Delete template"
+                    destructive
+                    onClick={() => {
+                      deleteTemplate(t.id);
+                      void persistMasterCatalog()
+                        .then(() => toast.success("Deleted"))
+                        .catch((err) =>
+                          toast.error(err instanceof Error ? err.message : "Could not save template catalog"),
+                        );
+                    }}
+                  ><Trash2 /></MasterIconButton>
                   </div>
                 </td>
               </tr>
@@ -2056,7 +2083,11 @@ function DangerPanel() {
             className="card-soft flex items-center justify-between gap-2 p-2.5 text-left hover:bg-muted/40"
             onClick={() => {
               resetSection(s.id);
-              toast.success(`Reset ${s.label}`);
+              void persistMasterCatalog()
+                .then(() => toast.success(`Reset ${s.label}`))
+                .catch((err) =>
+                  toast.error(err instanceof Error ? err.message : "Could not save master catalog"),
+                );
             }}
           >
             <span className="text-xs font-medium">{s.label}</span>
@@ -2082,7 +2113,11 @@ function DangerPanel() {
         onConfirm={() => {
           resetAll();
           setConfirmAll(false);
-          toast.success("Master configuration restored");
+          void persistMasterCatalog()
+            .then(() => toast.success("Master configuration restored"))
+            .catch((err) =>
+              toast.error(err instanceof Error ? err.message : "Could not save master catalog"),
+            );
         }}
       />
     </div>
