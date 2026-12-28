@@ -98,9 +98,11 @@ export function normalizeImportDate(value: unknown): string | null {
   }
 
   if (typeof value === "number" && Number.isFinite(value)) {
-    // Excel serial date (days since 1899-12-30)
+    // Excel serial date (days since 1899-12-30). Drop the time fraction so a
+    // datetime cell still lands on its calendar day.
+    const serial = Math.floor(value);
     const epoch = Date.UTC(1899, 11, 30);
-    const ms = epoch + value * 86400000;
+    const ms = epoch + serial * 86400000;
     const d = new Date(ms);
     if (!Number.isNaN(d.getTime())) {
       return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -108,7 +110,7 @@ export function normalizeImportDate(value: unknown): string | null {
     return null;
   }
 
-  const raw = normalizeDateText(value);
+  const raw = stripDateTimeSuffix(normalizeDateText(value));
   if (!raw) return null;
 
   const ymdFromParts = (day: number, monthIndex: number, year: number) => {
@@ -160,7 +162,7 @@ export function normalizeImportDate(value: unknown): string | null {
     if (validYmd(y, m, day)) return `${y}-${pad(m)}-${pad(day)}`;
   }
 
-  // MM/DD/YYYY when day > 12
+  // MM/DD/YYYY only when the value cannot be DD/MM/YYYY, e.g. 3/31/2026.
   const mdy = raw.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
   if (mdy) {
     const m = Number(mdy[1]);
@@ -169,12 +171,18 @@ export function normalizeImportDate(value: unknown): string | null {
     if (day > 12 && m <= 12 && validYmd(y, m, day)) {
       return `${y}-${pad(m)}-${pad(day)}`;
     }
+    // Numeric dates stay day-month-year. Do not let Date.parse read them as month-day.
+    return null;
   }
 
   const parsed = new Date(raw);
   if (!Number.isNaN(parsed.getTime())) return toYmd(parsed);
 
   return null;
+}
+
+function stripDateTimeSuffix(raw: string) {
+  return raw.replace(/[T\s]+\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*[AaPp][Mm])?$/, "").trim();
 }
 
 function pad(n: number) {
@@ -210,7 +218,12 @@ function parseMonthToken(value: string): number | null {
 }
 
 function toYmd(d: Date) {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  // SheetJS can emit a Date a few seconds before local midnight for an Excel date cell.
+  const calendar =
+    d.getHours() === 23 && d.getMinutes() >= 58
+      ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+      : d;
+  return `${calendar.getFullYear()}-${pad(calendar.getMonth() + 1)}-${pad(calendar.getDate())}`;
 }
 
 function validYmd(y: number, m: number, day: number) {

@@ -231,7 +231,7 @@ export function ErpPaymentsBulkUpdateModal({
         <AlertDialogHeader className="shrink-0 border-b px-5 py-4 text-left">
           <AlertDialogTitle>Bulk update payments</AlertDialogTitle>
           <AlertDialogDescription>
-            Upload the ERP payments sheet. Company Name matches the company. Deal value with GST,
+            Upload the ERP payments sheet. Start date and End date are read as DD-MM-YYYY. Company Name matches the company. Deal value with GST,
             paid amount, and pending amount are split equally across that company’s projects. Deals
             longer than one year are divided by the number of years. Multi-year deals keep the next
             payment due dates; one-year deals keep the renewal date. Recorded payment history stays

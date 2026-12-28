@@ -315,10 +315,12 @@ export function downloadErpPaymentsSheetTemplate() {
 
 export async function parseErpPaymentsSheetFile(file: File): Promise<ErpPaymentsSheetRawRow[]> {
   const buffer = await file.arrayBuffer();
-  const book = XLSX.read(buffer, { type: "array", cellDates: true });
+  // Keep Excel date cells as serial numbers. Formatted text can arrive as M/D/YYYY
+  // and would be read as day/month.
+  const book = XLSX.read(buffer, { type: "array", cellDates: false });
   const sheet = book.Sheets[book.SheetNames[0] ?? ""];
   if (!sheet) throw new Error("The file has no sheet");
-  const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: false });
+  const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: true });
   if (json.length === 0) throw new Error("No data rows found. Check the headers and try again.");
   const mapped = mapHeaders(Object.keys(json[0] ?? {}));
   if (!mapped["Company Name"]) {
