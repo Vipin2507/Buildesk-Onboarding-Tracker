@@ -87,7 +87,7 @@ export function EntityFormModal({
         </AlertDialogHeader>
         <div className="flex-1 overflow-y-auto px-6 py-4">{children}</div>
         <AlertDialogFooter className="shrink-0 border-t border-border/80 bg-muted/20 px-6 py-3">
-          <AlertDialogCancel type="button" disabled={submitDisabled}>
+          <AlertDialogCancel type="button">
             Cancel
           </AlertDialogCancel>
           <Button type="button" onClick={onSubmit} disabled={submitDisabled}>
