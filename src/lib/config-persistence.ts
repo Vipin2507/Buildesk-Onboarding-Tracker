@@ -1,4 +1,4 @@
-import { setAppConfig } from "@/lib/api";
+import { getAppConfig, saveMasterTemplates, setAppConfig } from "@/lib/api";
 import { slimAutomationLogs } from "@/lib/automation-log-sync";
 import { isAdminRoleKey } from "@/lib/permissions";
 import {
@@ -228,11 +228,37 @@ export function flushCrmMasterConfigPersistence() {
   void setAppConfig({ data: { key: "crm-master", value: crmMasterSnapshot() } });
 }
 
+/** Serialize master writes and snapshot at execution time so an older save cannot overwrite a newer catalog. */
+let masterWriteChain: Promise<void> = Promise.resolve();
+
+function enqueueMasterWrite(task: () => Promise<void>) {
+  const run = masterWriteChain.then(task, task);
+  masterWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+async function writeMasterSnapshot() {
+  await setAppConfig({ data: { key: "master", value: masterSnapshot() } });
+}
+
+function savedTemplatesMatch(saved: unknown, local: { id: string }[]) {
+  if (!Array.isArray(saved) || saved.length !== local.length) return false;
+  const ids = new Set(
+    saved.flatMap((row) =>
+      row && typeof row === "object" && "id" in row && typeof row.id === "string" ? [row.id] : [],
+    ),
+  );
+  return local.every((template) => ids.has(template.id));
+}
+
 /** Force pending ERP master config to SQLite now. */
 export function flushMasterConfigPersistence() {
   if (!canPersistAppConfig() || !erpMasterConfigPersistReady) return;
   flushServerSyncDebounced("master-config");
-  void setAppConfig({ data: { key: "master", value: masterSnapshot() } });
+  void enqueueMasterWrite(writeMasterSnapshot);
 }
 
 /** Write the current ERP master catalog to SQLite and wait until the write finishes. */
@@ -244,7 +270,31 @@ export async function persistMasterConfigNow() {
     throw new Error("Master configuration is still loading. Wait a moment and save again.");
   }
   cancelServerSyncDebounced("master-config");
-  await setAppConfig({ data: { key: "master", value: masterSnapshot() } });
+  await enqueueMasterWrite(writeMasterSnapshot);
+}
+
+/** Save the template catalog into SQLite and confirm the database kept every template. */
+export async function persistMasterTemplatesNow() {
+  if (!canPersistAppConfig()) {
+    throw new Error("Only an admin can save master configuration");
+  }
+  if (!erpMasterConfigPersistReady) {
+    throw new Error("Master configuration is still loading. Wait a moment and save again.");
+  }
+  cancelServerSyncDebounced("master-config");
+  const templates = useMasterStore.getState().templates;
+  await enqueueMasterWrite(async () => {
+    await saveMasterTemplates({ data: { templates } });
+    await writeMasterSnapshot();
+  });
+  const master = await getAppConfig({ data: { key: "master" } });
+  const saved =
+    master && typeof master === "object" && "templates" in master
+      ? (master as { templates?: unknown }).templates
+      : null;
+  if (!savedTemplatesMatch(saved, templates)) {
+    throw new Error("Template catalog was not saved to the database");
+  }
 }
 
 /** Write the current ERP automation config to SQLite and wait until the write finishes. */
@@ -319,9 +369,7 @@ export function wireConfigPersistence() {
 
   useMasterStore.subscribe(() => {
     if (!canPersistAppConfig() || !erpMasterConfigPersistReady) return;
-    serverSyncDebounced("master-config", 1000, () =>
-      setAppConfig({ data: { key: "master", value: masterSnapshot() } }),
-    );
+    serverSyncDebounced("master-config", 1000, () => enqueueMasterWrite(writeMasterSnapshot));
   });
 
   useSettingsStore.subscribe(() => {

@@ -1275,8 +1275,8 @@ async function persistChecklistCatalog() {
 }
 
 async function persistMasterCatalog() {
-  const { persistMasterConfigNow } = await import("@/lib/config-persistence");
-  await persistMasterConfigNow();
+  const { persistMasterTemplatesNow } = await import("@/lib/config-persistence");
+  await persistMasterTemplatesNow();
 }
 
 function ChecklistPanel() {

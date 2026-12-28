@@ -109,6 +109,7 @@ export {
   mutateIntegration,
   getAppConfig,
   setAppConfig,
+  saveMasterTemplates,
   saveAutomationRule,
   saveCrmAutomationRule,
   getAutomationLogs,

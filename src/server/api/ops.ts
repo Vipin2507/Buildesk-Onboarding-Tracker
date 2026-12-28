@@ -1037,6 +1037,54 @@ export const saveCrmAutomationRule = createServerFn({ method: "POST" })
     return { rule: upsertAutomationRuleInConfig("crm-automation", data.rule) };
   });
 
+const masterTemplateSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  category: z.string(),
+  description: z.string().optional(),
+  enabled: z.boolean(),
+  order: z.number(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+
+/** Patch only the document template catalog inside the SQLite master config. */
+export const saveMasterTemplates = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z.object({ templates: z.array(masterTemplateSchema) }).parse(data),
+  )
+  .handler(async ({ data }) => {
+    requireUser(["Admin"]);
+    const db = getDb();
+    const saved = getSqlite().transaction(() => {
+      const existing = db.select().from(t.appConfig).where(eq(t.appConfig.key, "master")).get();
+      const now = nowIso();
+      let parsed: Record<string, unknown> = {};
+      if (existing?.valueJson) {
+        try {
+          const value = JSON.parse(existing.valueJson) as unknown;
+          if (value && typeof value === "object" && !Array.isArray(value)) {
+            parsed = value as Record<string, unknown>;
+          }
+        } catch {
+          parsed = {};
+        }
+      }
+      parsed.templates = data.templates;
+      const valueJson = JSON.stringify(parsed);
+      if (existing) {
+        db.update(t.appConfig)
+          .set({ valueJson, updatedAt: now })
+          .where(eq(t.appConfig.key, "master"))
+          .run();
+      } else {
+        db.insert(t.appConfig).values({ key: "master", valueJson, updatedAt: now }).run();
+      }
+      return data.templates;
+    })();
+    return { templates: saved };
+  });
+
 export const setAppConfig = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
     z
@@ -1059,6 +1107,15 @@ export const setAppConfig = createServerFn({ method: "POST" })
       }
       if (data.key === "automation" || data.key === "crm-automation") {
         value = mergeIncomingAutomationWithSaved(existing?.valueJson, value, data.key);
+      }
+      // A partial master snapshot must not drop the saved template catalog.
+      if (data.key === "master" && existing?.valueJson && !Array.isArray(value.templates)) {
+        try {
+          const saved = JSON.parse(existing.valueJson) as { templates?: unknown };
+          if (Array.isArray(saved.templates)) value = { ...value, templates: saved.templates };
+        } catch {
+          /* keep incoming master payload */
+        }
       }
       const valueJson = JSON.stringify(value);
       if (existing) {

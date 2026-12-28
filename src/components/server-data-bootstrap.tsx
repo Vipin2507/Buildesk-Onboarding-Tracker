@@ -122,15 +122,23 @@ function readLegacyCrmOnboarding(): CrmOnboardingRecord[] {
 
 async function hydrateErpMasterFromServer(master: unknown, role: string) {
   if (master && typeof master === "object" && Object.keys(master).length) {
-    const record = master as { checklistItems?: MasterChecklistItemDef[] };
+    const record = master as {
+      checklistItems?: MasterChecklistItemDef[];
+      templates?: unknown;
+    };
     const incoming = Array.isArray(record.checklistItems) ? record.checklistItems : null;
     const merged = incoming ? mergeMissingChecklistSections(incoming) : null;
-    const next = merged ? { ...record, checklistItems: merged } : record;
+    const next: Record<string, unknown> = merged ? { ...record, checklistItems: merged } : { ...record };
+    const serverHasTemplates = Array.isArray(record.templates);
+    if (!serverHasTemplates) {
+      next.templates = useMasterStore.getState().templates;
+    }
     useMasterStore.setState((s) => ({ ...s, ...next }));
     markMasterConfigPersistReady();
-    if (merged && incoming && merged.length !== incoming.length && isAdminRoleKey(role)) {
+    const checklistGrew = Boolean(merged && incoming && merged.length !== incoming.length);
+    if ((checklistGrew || !serverHasTemplates) && isAdminRoleKey(role)) {
       await persistMasterConfigNow().catch((err) => {
-        console.warn("[bootstrap] persist merged master checklist failed", err);
+        console.warn("[bootstrap] persist merged master catalog failed", err);
       });
     }
     return;
