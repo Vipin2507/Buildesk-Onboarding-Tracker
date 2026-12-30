@@ -28,6 +28,8 @@ export type CrmAccount = Timestamps & {
   supportManager2?: string;
   startDate?: string;
   endDate?: string;
+  /** Start of the service period opened by the latest renewal. Original start stays on startDate. */
+  cycleStartDate?: string;
   annualLicense?: boolean;
   dealSize?: number;
   usersPurchased?: number;

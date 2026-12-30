@@ -341,7 +341,15 @@ export const useCompanyStore = createStore<CompanyState>((set, get) => ({
 
   markRenewed: (id) => {
     const now = nowIso();
-    const expiry = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    const current = get().getById(id);
+    const today = now.slice(0, 10);
+    const base =
+      current?.planExpiry && current.planExpiry.slice(0, 10) > today
+        ? current.planExpiry.slice(0, 10)
+        : today;
+    const expiryDate = new Date(`${base}T12:00:00`);
+    expiryDate.setFullYear(expiryDate.getFullYear() + 1);
+    const expiry = expiryDate.toISOString().slice(0, 10);
     set((s) => ({
       companies: s.companies.map((c) =>
         c.id === id

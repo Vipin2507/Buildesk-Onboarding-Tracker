@@ -49,6 +49,7 @@ function mapRow(row: typeof t.crmAccounts.$inferSelect): CrmAccount {
     supportManager2: row.supportManager2 ?? undefined,
     startDate: row.startDate ?? undefined,
     endDate: row.endDate ?? undefined,
+    cycleStartDate: row.cycleStartDate ?? undefined,
     annualLicense: row.annualLicense ?? undefined,
     dealSize: row.dealSize ?? undefined,
     gstPercent: row.gstPercent ?? undefined,
@@ -97,6 +98,7 @@ const accountInput = z.object({
   supportManager2: z.string().optional().nullable(),
   startDate: z.string().optional().nullable(),
   endDate: z.string().optional().nullable(),
+  cycleStartDate: z.string().optional().nullable(),
   annualLicense: z.boolean().optional().nullable(),
   dealSize: z.number().optional().nullable(),
   gstPercent: z.number().optional().nullable(),
@@ -159,6 +161,7 @@ function toRowValues(
     supportManager2: data.supportManager2 || null,
     startDate: data.startDate || null,
     endDate: data.endDate || null,
+    cycleStartDate: data.cycleStartDate || null,
     annualLicense: data.annualLicense ?? null,
     dealSize: data.dealSize ?? null,
     gstPercent: data.gstPercent ?? null,
@@ -267,6 +270,7 @@ export const upsertCrmAccount = createServerFn({ method: "POST" })
       db.update(t.crmAccounts)
         .set({
           ...toRowValues(data, id, existing.createdAt, updatedAt),
+          cycleStartDate: data.cycleStartDate || existing.cycleStartDate || null,
           id,
           createdAt: existing.createdAt,
           signOffUploadedAt: existing.signOffUploadedAt,
@@ -314,6 +318,7 @@ export const upsertCrmAccountsBatch = createServerFn({ method: "POST" })
         db.update(t.crmAccounts)
           .set({
             ...toRowValues(item, id, existing.createdAt, updatedAt),
+            cycleStartDate: item.cycleStartDate || existing.cycleStartDate || null,
             id,
             createdAt: existing.createdAt,
             signOffUploadedAt: existing.signOffUploadedAt,
@@ -519,7 +524,7 @@ export const renewCrmAccount = createServerFn({ method: "POST" })
     // Freeze prior ledger as baseline, then record initial renewal collection if any.
     if (initialReceived > 0) {
       const paidDate =
-        (patch.startDate as string | undefined)?.slice(0, 10) || now.slice(0, 10);
+        (patch.cycleStartDate as string | undefined)?.slice(0, 10) || now.slice(0, 10);
       insertPaymentTransaction(db, {
         accountId: data.accountId,
         amount: initialReceived,
@@ -533,9 +538,9 @@ export const renewCrmAccount = createServerFn({ method: "POST" })
     syncAccountPaymentTotals(db, data.accountId);
     recordRenewalYearsOnRenew(db, {
       accountId: data.accountId,
-      previousStart: existing.startDate,
+      previousStart: existing.cycleStartDate || existing.startDate,
       previousDeal: existing.dealSize,
-      nextStart: String(patch.startDate ?? ""),
+      nextStart: String(patch.cycleStartDate ?? ""),
       nextDeal: dealSize,
     });
 

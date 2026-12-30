@@ -242,7 +242,7 @@ export function CrmAccountRenewDialog({
     >
       <p className="mb-3 text-[11px] text-muted-foreground">
         {nextStart
-          ? `Current service ends ${formatDate(previousEnd)}. New period starts ${formatDate(nextStart)}. Old collections stay on the ledger.`
+          ? `Current service ends ${formatDate(previousEnd)}. Renewal extends the end date. The original start date stays ${formatDate(account.startDate)}. Old collections stay on the ledger.`
           : "Set the next service period commercial terms."}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">

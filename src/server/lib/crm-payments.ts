@@ -764,7 +764,7 @@ function mapAccountsToPaymentListItems(
       years: yearsByAccount.get(account.id) ?? [],
       currentDeal: account.dealSize,
       hasRenewalCycle: crmAccountHasRenewalCycle(account.paymentCycleBaseline),
-      cycleStartDate: account.startDate,
+      cycleStartDate: account.cycleStartDate || account.startDate,
     });
     const endDate = account.endDate?.slice(0, 10) || undefined;
     const paymentCycleBaseline =
@@ -1024,6 +1024,7 @@ function buildRenewalPerformance(
       dealSize: t.crmAccounts.dealSize,
       paymentCycleBaseline: t.crmAccounts.paymentCycleBaseline,
       startDate: t.crmAccounts.startDate,
+      cycleStartDate: t.crmAccounts.cycleStartDate,
     })
     .from(t.crmAccounts)
     .all();
@@ -1035,7 +1036,7 @@ function buildRenewalPerformance(
       years: yearsByAccount.get(row.id) ?? [],
       currentDeal: stored?.dealSize ?? row.totalDealValue,
       hasRenewalCycle: crmAccountHasRenewalCycle(stored?.paymentCycleBaseline),
-      cycleStartDate: stored?.startDate,
+      cycleStartDate: stored?.cycleStartDate || stored?.startDate,
     });
     const support = [
       ...new Set(

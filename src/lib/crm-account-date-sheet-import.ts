@@ -5,26 +5,27 @@ import { normalizeImportDate } from "@/lib/project-sheet-import";
 import type { CrmAccount } from "@/types/crm-account";
 
 export const CRM_ACCOUNT_DATE_IMPORT_HEADERS = [
-  "S.No",
-  "Client Id",
-  "Users",
+  "Account",
+  "User Id",
   "Start Date",
   "End Date",
+  "User Count",
 ] as const;
 
 type DateImportHeader = (typeof CRM_ACCOUNT_DATE_IMPORT_HEADERS)[number];
 
 const HEADER_ALIASES: Record<DateImportHeader, string[]> = {
-  "S.No": ["sno", "srno", "serialno", "serialnumber", "#"],
-  "Client Id": ["clientid", "userid", "clinetid", "accountid", "client"],
-  Users: ["users", "userspurchased", "userpurchased", "licences", "licenses", "seats"],
+  Account: ["account", "accountname", "clientname", "company", "companyname", "name"],
+  "User Id": ["userid", "clientid", "clinetid", "accountid", "client"],
   "Start Date": ["startdate", "start", "fromdate"],
   "End Date": ["enddate", "end", "todate", "expiry"],
+  "User Count": ["usercount", "users", "userspurchased", "userpurchased", "licences", "licenses", "seats"],
 };
 
 export type CrmAccountDateImportRawRow = {
   rowNumber: number;
   serialNo: string;
+  accountName: string;
   clientId: string;
   usersRaw: string;
   usersPurchased: number | null;
@@ -38,6 +39,7 @@ export type CrmAccountDateImportRawRow = {
 export type CrmAccountDateImportPlanRow = {
   rowNumber: number;
   key: string;
+  accountName: string;
   clientId: string;
   usersPurchased: number | null;
   startDate: string | null;
@@ -114,14 +116,38 @@ function matchAccountByClientId(accounts: CrmAccount[], clientId: string) {
   return undefined;
 }
 
+function matchAccountByName(accounts: CrmAccount[], accountName: string) {
+  const needle = normalizeManagerName(accountName);
+  if (!needle) return undefined;
+  const hits = accounts.filter((account) => normalizeManagerName(account.name) === needle);
+  if (hits.length === 1) return hits[0];
+  return undefined;
+}
+
+function findHeaderRow(matrix: unknown[][]) {
+  for (let i = 0; i < Math.min(matrix.length, 10); i++) {
+    const keys = (matrix[i] ?? []).map((cell) => normKey(cellStr(cell)));
+    const hasStart = keys.some((key) => HEADER_ALIASES["Start Date"].includes(key) || key === "startdate");
+    const hasId = keys.some(
+      (key) =>
+        HEADER_ALIASES["User Id"].includes(key) ||
+        HEADER_ALIASES.Account.includes(key) ||
+        key === "userid" ||
+        key === "account",
+    );
+    if (hasStart && hasId) return i;
+  }
+  return -1;
+}
+
 export function downloadCrmAccountDateImportTemplate() {
   const sample = [
     {
-      "S.No": 1,
-      "Client Id": "126493",
-      Users: 12,
-      "Start Date": "9/26/2026",
-      "End Date": "9/25/2027",
+      Account: "MAHAKAL PROPERTIES",
+      "User Id": "126681",
+      "Start Date": "2022-11-25",
+      "End Date": "2027-11-25",
+      "User Count": 5,
     },
   ];
   const ws = XLSX.utils.json_to_sheet(sample, {
@@ -134,51 +160,66 @@ export function downloadCrmAccountDateImportTemplate() {
 
 export async function parseCrmAccountDateImportFile(file: File): Promise<CrmAccountDateImportRawRow[]> {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: "array", cellDates: true });
+  const wb = XLSX.read(buf, { type: "array", cellDates: false });
   const sheetName = wb.SheetNames[0];
   if (!sheetName) throw new Error("Spreadsheet has no sheets");
   const sheet = wb.Sheets[sheetName];
   if (!sheet) throw new Error("Spreadsheet is empty");
 
-  const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
     defval: "",
     raw: true,
   });
-
-  if (json.length === 0) throw new Error("No data rows found — check headers and content");
-
-  const headers = Object.keys(json[0] ?? {});
-  const mapped = mapHeaders(headers);
-  if (!mapped["Client Id"]) {
+  const headerIndex = findHeaderRow(matrix);
+  if (headerIndex < 0) {
     throw new Error(
-      `Missing required column: Client Id. Expected headers: ${CRM_ACCOUNT_DATE_IMPORT_HEADERS.join(", ")}`,
+      `Missing required columns. Expected headers: ${CRM_ACCOUNT_DATE_IMPORT_HEADERS.join(", ")}`,
     );
   }
 
-  return json.map((row, i) => {
-    const serialNo = cellStr(row[mapped["S.No"] ?? ""]);
-    const clientId = cellStr(row[mapped["Client Id"]!]);
-    const usersCell = row[mapped.Users ?? ""];
+  const headers = (matrix[headerIndex] ?? []).map((cell) => cellStr(cell));
+  const mapped = mapHeaders(headers);
+  if (!mapped["User Id"] && !mapped.Account) {
+    throw new Error(
+      `Missing required column: User Id or Account. Expected headers: ${CRM_ACCOUNT_DATE_IMPORT_HEADERS.join(", ")}`,
+    );
+  }
+
+  const rows: CrmAccountDateImportRawRow[] = [];
+  for (let i = headerIndex + 1; i < matrix.length; i++) {
+    const line = matrix[i] ?? [];
+    const cell = (header: DateImportHeader) => {
+      const name = mapped[header];
+      if (!name) return "";
+      const index = headers.indexOf(name);
+      return index >= 0 ? line[index] : "";
+    };
+    const accountName = cellStr(cell("Account"));
+    const clientId = cellStr(cell("User Id"));
+    const usersCell = cell("User Count");
     const usersRaw = cellStr(usersCell);
     const usersPurchased = parseNumber(usersCell);
-    const startRaw = row[mapped["Start Date"] ?? ""];
-    const endRaw = row[mapped["End Date"] ?? ""];
+    const startRaw = cell("Start Date");
+    const endRaw = cell("End Date");
+    if (!accountName && !clientId && !usersRaw && !cellStr(startRaw) && !cellStr(endRaw)) continue;
 
     const startDate = normalizeImportDate(startRaw);
     const endDate = normalizeImportDate(endRaw);
     const parseErrors: string[] = [];
 
-    if (!clientId.trim()) parseErrors.push("Client Id is required");
+    if (!clientId.trim() && !accountName.trim()) parseErrors.push("User Id or Account is required");
     if (!usersRaw && !cellStr(startRaw) && !cellStr(endRaw)) {
-      parseErrors.push("At least one of Users, Start Date, or End Date is required");
+      parseErrors.push("At least one of User Count, Start Date, or End Date is required");
     }
-    if (usersRaw && usersPurchased == null) parseErrors.push(`Invalid Users: ${usersRaw}`);
+    if (usersRaw && usersPurchased == null) parseErrors.push(`Invalid User Count: ${usersRaw}`);
     if (cellStr(startRaw) && !startDate) parseErrors.push(`Invalid Start Date: ${cellStr(startRaw)}`);
     if (cellStr(endRaw) && !endDate) parseErrors.push(`Invalid End Date: ${cellStr(endRaw)}`);
 
-    return {
-      rowNumber: i + 2,
-      serialNo,
+    rows.push({
+      rowNumber: i + 1,
+      serialNo: "",
+      accountName,
       clientId,
       usersRaw,
       usersPurchased,
@@ -187,8 +228,11 @@ export async function parseCrmAccountDateImportFile(file: File): Promise<CrmAcco
       startDate,
       endDate,
       parseErrors,
-    };
-  });
+    });
+  }
+
+  if (rows.length === 0) throw new Error("No data rows found — check headers and content");
+  return rows;
 }
 
 export function buildCrmAccountDateImportPlan(
@@ -209,6 +253,7 @@ export function buildCrmAccountDateImportPlan(
       rows.push({
         rowNumber: raw.rowNumber,
         key,
+        accountName: raw.accountName,
         clientId: raw.clientId,
         usersPurchased: raw.usersPurchased,
         startDate: raw.startDate,
@@ -219,11 +264,12 @@ export function buildCrmAccountDateImportPlan(
       continue;
     }
 
-    if (!raw.clientId.trim()) {
+    if (!raw.clientId.trim() && !raw.accountName.trim()) {
       skip += 1;
       rows.push({
         rowNumber: raw.rowNumber,
         key,
+        accountName: "",
         clientId: "",
         usersPurchased: null,
         startDate: null,
@@ -234,18 +280,23 @@ export function buildCrmAccountDateImportPlan(
       continue;
     }
 
-    const existing = matchAccountByClientId(accounts, raw.clientId);
+    const existing =
+      (raw.clientId.trim() ? matchAccountByClientId(accounts, raw.clientId) : undefined) ??
+      (raw.accountName.trim() ? matchAccountByName(accounts, raw.accountName) : undefined);
     if (!existing) {
       notFound += 1;
       rows.push({
         rowNumber: raw.rowNumber,
         key,
+        accountName: raw.accountName,
         clientId: raw.clientId,
         usersPurchased: raw.usersPurchased,
         startDate: raw.startDate,
         endDate: raw.endDate,
         action: "not_found",
-        message: `No account found with Client Id “${raw.clientId}”`,
+        message: raw.clientId
+          ? `No account found with User Id “${raw.clientId}”`
+          : `No account found named “${raw.accountName}”`,
       });
       continue;
     }
@@ -262,6 +313,7 @@ export function buildCrmAccountDateImportPlan(
       rows.push({
         rowNumber: raw.rowNumber,
         key,
+        accountName: raw.accountName,
         clientId: raw.clientId,
         usersPurchased: nextUsers,
         startDate: raw.startDate,
@@ -288,6 +340,7 @@ export function buildCrmAccountDateImportPlan(
     rows.push({
       rowNumber: raw.rowNumber,
       key,
+      accountName: raw.accountName,
       clientId: raw.clientId,
       usersPurchased: nextUsers,
       startDate: raw.startDate,

@@ -206,6 +206,8 @@ export const crmAccounts = sqliteTable(
     supportManager2: text("support_manager_2"),
     startDate: text("start_date"),
     endDate: text("end_date"),
+    /** Current renewal-period start. Original onboarding start stays on start_date. */
+    cycleStartDate: text("cycle_start_date"),
     annualLicense: integer("annual_license", { mode: "boolean" }),
     dealSize: real("deal_size"),
     gstPercent: real("gst_percent"),

@@ -347,6 +347,7 @@ const EXTRA_COLUMNS = [
   { table: "crm_accounts", name: "renewal_cancelled", ddl: "INTEGER" },
   { table: "crm_accounts", name: "renewal_window_notified_for_end_date", ddl: "TEXT" },
   { table: "crm_accounts", name: "sign_off_uploaded_at", ddl: "TEXT" },
+  { table: "crm_accounts", name: "cycle_start_date", ddl: "TEXT" },
   { table: "erp_meetings", name: "google_event_id", ddl: "TEXT" },
   { table: "erp_meetings", name: "meet_url", ddl: "TEXT" },
   { table: "erp_meetings", name: "google_sync_status", ddl: "TEXT NOT NULL DEFAULT 'none'" },
@@ -540,6 +541,24 @@ if (tableExists("projects")) {
     )
     .run();
   if (r.changes > 0) console.log(`projects: backfilled start_date on ${r.changes} row(s)`);
+}
+if (tableExists("crm_accounts")) {
+  const cols = sqlite.prepare(`PRAGMA table_info(crm_accounts)`).all();
+  if (cols.some((column) => column.name === "cycle_start_date")) {
+    const r = sqlite
+      .prepare(
+        `UPDATE crm_accounts
+         SET cycle_start_date = start_date
+         WHERE payment_cycle_baseline IS NOT NULL
+           AND (cycle_start_date IS NULL OR cycle_start_date = '')
+           AND start_date IS NOT NULL
+           AND start_date != ''`,
+      )
+      .run();
+    if (r.changes > 0) {
+      console.log(`crm_accounts: backfilled cycle_start_date on ${r.changes} row(s)`);
+    }
+  }
 }
 
 /** One-shot: clear auto-seeded checklist ticks that were never manually edited. */
@@ -910,6 +929,7 @@ if (!tableExists("crm_accounts")) {
       support_manager_2 TEXT,
       start_date TEXT,
       end_date TEXT,
+      cycle_start_date TEXT,
       annual_license INTEGER,
       deal_size REAL,
       users_purchased INTEGER,

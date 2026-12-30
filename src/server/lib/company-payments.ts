@@ -64,6 +64,15 @@ function mapInstallment(row: typeof t.companyPaymentInstallments.$inferSelect): 
   };
 }
 
+/** Keep the original account start. A later renewal-period start must not replace it. */
+function earlierStartDate(existing: string | null | undefined, incoming: string | null | undefined) {
+  const current = existing?.slice(0, 10) || "";
+  const next = incoming?.slice(0, 10) || "";
+  if (!next) return current || null;
+  if (!current) return next;
+  return next < current ? next : current;
+}
+
 function requireCompany(companyId: string) {
   const db = getDb();
   const row = db.select().from(t.companies).where(eq(t.companies.id, companyId)).get();
@@ -570,7 +579,7 @@ export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
       db.update(t.projects)
         .set({
           dealSize: deal,
-          startDate: combined.startDate || project.startDate,
+          startDate: earlierStartDate(project.startDate, combined.startDate),
           paymentReceived: ledgerCount > 0 ? project.paymentReceived : paid,
           pendingAmount: ledgerCount > 0 ? project.pendingAmount : pending,
           paymentStatus: ledgerCount > 0 ? project.paymentStatus : status,
@@ -592,7 +601,9 @@ export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
     if (combined.dealValue != null && combined.dealValueWithGst != null) {
       companySet.gstAmount = String(Math.max(0, combined.dealValueWithGst - combined.dealValue));
     }
-    if (combined.startDate) companySet.startDate = combined.startDate;
+    if (combined.startDate) {
+      companySet.startDate = earlierStartDate(company.startDate, combined.startDate);
+    }
     if (combined.endDate) companySet.endDate = combined.endDate;
     const expiry = combined.multiYear ? combined.endDate : (combined.renewalDate ?? combined.endDate);
     if (expiry) companySet.planExpiry = expiry;

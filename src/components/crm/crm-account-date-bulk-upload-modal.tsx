@@ -78,7 +78,7 @@ export function CrmAccountDateBulkUploadModal({
         toast.error("Sheet has errors — fix rows and try again");
       } else if (preview.summary.notFound > 0) {
         toast.message(
-          `${preview.summary.notFound} Client Id${preview.summary.notFound === 1 ? "" : "s"} not found in CRM`,
+          `${preview.summary.notFound} account${preview.summary.notFound === 1 ? "" : "s"} not found in CRM`,
         );
       }
     } catch (e) {
@@ -131,8 +131,9 @@ export function CrmAccountDateBulkUploadModal({
             Update users & dates
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Upload a sheet with Client Id, Users, Start Date, and End Date. Rows match existing CRM
-            accounts by Client Id (User ID). Only users and dates are updated.
+            Upload a sheet with Account, User Id, Start Date, End Date, and User Count. Rows match
+            existing CRM accounts by User Id, then by Account name. Start date, end date, and user
+            count are updated.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -200,7 +201,7 @@ export function CrmAccountDateBulkUploadModal({
               <Upload className="mb-2 h-8 w-8 text-muted-foreground" />
               <p className="text-sm font-medium">Drop Excel file here</p>
               <p className="mt-1 max-w-md text-[11px] text-muted-foreground">
-                Headers: S.No, Client Id, Users, Start Date, End Date
+                Headers: Account, User Id, Start Date, End Date, User Count
               </p>
             </div>
           ) : null}
@@ -229,7 +230,7 @@ export function CrmAccountDateBulkUploadModal({
                     <thead className="sticky top-0 bg-muted/80 text-[10px] uppercase tracking-wide text-muted-foreground">
                       <tr>
                         <th className="px-2 py-2 font-medium">Row</th>
-                        <th className="px-2 py-2 font-medium">Client Id</th>
+                        <th className="px-2 py-2 font-medium">User Id</th>
                         <th className="px-2 py-2 font-medium">Account</th>
                         <th className="px-2 py-2 font-medium">Users</th>
                         <th className="px-2 py-2 font-medium">Dates</th>

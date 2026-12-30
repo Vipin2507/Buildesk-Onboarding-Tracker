@@ -58,6 +58,7 @@ function toApiPayload(account: CrmAccount) {
     supportManager2: account.supportManager2,
     startDate: account.startDate,
     endDate: account.endDate,
+    cycleStartDate: account.cycleStartDate ?? null,
     annualLicense: account.annualLicense,
     dealSize: account.dealSize,
     gstPercent: account.gstPercent,

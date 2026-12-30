@@ -472,11 +472,12 @@ export const renewCompany = createServerFn({ method: "POST" })
     const user = requirePermission("manageCompanies");
     const existing = loadCompany(data.id);
     if (!existing) throw new ApiError(404, "Company not found");
-    const expiry =
-      data.planExpiry ??
-      new Date(new Date(existing.planExpiry).getTime() + 365 * 24 * 60 * 60 * 1000)
-        .toISOString()
-        .slice(0, 10);
+    const today = nowIso().slice(0, 10);
+    const currentExpiry = existing.planExpiry?.slice(0, 10) || today;
+    const base = currentExpiry > today ? currentExpiry : today;
+    const nextExpiry = new Date(`${base}T12:00:00`);
+    nextExpiry.setFullYear(nextExpiry.getFullYear() + 1);
+    const expiry = data.planExpiry ?? nextExpiry.toISOString().slice(0, 10);
     getDb()
       .update(t.companies)
       .set({ planExpiry: expiry, renewedAt: nowIso(), health: "Healthy", updatedAt: nowIso() })

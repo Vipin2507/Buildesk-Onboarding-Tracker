@@ -119,13 +119,23 @@ export type CrmAccountRenewInput = {
   lifetimePaymentReceived: number;
 };
 
+/** Current service-period start. Original account start stays on `startDate`. */
+export function accountCycleStartDate(
+  account: Pick<CrmAccount, "startDate" | "cycleStartDate">,
+): string | null {
+  const cycle = account.cycleStartDate?.trim().slice(0, 10);
+  if (cycle) return cycle;
+  return account.startDate?.trim().slice(0, 10) || null;
+}
+
 /** Build account patch for a successful renew. Keeps old installments; appends renewal rows. */
 export function buildCrmAccountRenewPatch(
   account: CrmAccount,
   input: CrmAccountRenewInput,
 ): Partial<CrmAccount> {
   const previousEnd = account.endDate?.slice(0, 10) || todayYmd();
-  const startDate = nextRenewalStartDate(previousEnd) ?? addDaysYmd(previousEnd, 1);
+  const cycleStartDate = nextRenewalStartDate(previousEnd) ?? addDaysYmd(previousEnd, 1);
+  const startDate = account.startDate?.trim().slice(0, 10) || cycleStartDate;
   const endDate = input.endDate.slice(0, 10);
   const dealSize = roundMoney(Math.max(0, input.dealSize));
   const usersPurchased = Math.max(0, Math.floor(input.usersPurchased));
@@ -167,6 +177,7 @@ export function buildCrmAccountRenewPatch(
 
   return {
     startDate,
+    cycleStartDate,
     endDate,
     dealSize,
     totalCost: dealSize,
@@ -198,6 +209,7 @@ export function buildEqualRenewalInstallments(input: {
 export function renewPatchToApiFields(patch: Partial<CrmAccount>) {
   return {
     startDate: patch.startDate ?? null,
+    cycleStartDate: patch.cycleStartDate ?? null,
     endDate: patch.endDate ?? null,
     dealSize: patch.dealSize ?? null,
     totalCost: patch.totalCost ?? null,
