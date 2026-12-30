@@ -12,7 +12,7 @@ import {
 } from "@dnd-kit/core";
 import { Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Eye, Kanban, LifeBuoy, List, Plus, Search } from "lucide-react";
+import { Eye, Kanban, LifeBuoy, List, Plus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -42,6 +42,7 @@ import {
 } from "@/components/design-ticket/design-ticket-shared";
 import { EmptyState } from "@/components/empty-state";
 import { EntityFormModal } from "@/components/entity-form-modal";
+import { TicketListSearch } from "@/components/tickets/ticket-list-search";
 import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
@@ -88,6 +89,7 @@ const FILTER_DEFAULTS = {
   originFilter: "all",
   dateFrom: "",
   dateTo: "",
+  highlightOn: "on",
   tableSearch: "",
 };
 
@@ -112,10 +114,12 @@ type BoardTicket = {
 function TechBoardCard({
   ticket,
   overlay,
+  highlightOn,
   onOpen,
 }: {
   ticket: BoardTicket;
   overlay?: boolean;
+  highlightOn?: boolean;
   onOpen?: (ticketId: string) => void;
 }) {
   return (
@@ -127,7 +131,8 @@ function TechBoardCard({
         overlay
           ? "shadow-lg ring-1 ring-primary/30"
           : "hover:border-primary/40 hover:bg-primary/[0.03]",
-        ticket.fromTracking &&
+        highlightOn &&
+          ticket.fromTracking &&
           "border-amber-400/70 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10",
       )}
     >
@@ -149,9 +154,11 @@ function TechBoardCard({
 
 function TechBoardDraggable({
   ticket,
+  highlightOn,
   onOpen,
 }: {
   ticket: BoardTicket;
+  highlightOn: boolean;
   onOpen: (ticketId: string) => void;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: ticket.id });
@@ -162,7 +169,7 @@ function TechBoardDraggable({
       {...listeners}
       {...attributes}
     >
-      <TechBoardCard ticket={ticket} onOpen={onOpen} />
+      <TechBoardCard ticket={ticket} highlightOn={highlightOn} onOpen={onOpen} />
     </div>
   );
 }
@@ -170,10 +177,12 @@ function TechBoardDraggable({
 function TechBoardColumn({
   status,
   tickets,
+  highlightOn,
   onOpen,
 }: {
   status: TicketStatus;
   tickets: BoardTicket[];
+  highlightOn: boolean;
   onOpen: (ticketId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status });
@@ -195,7 +204,14 @@ function TechBoardColumn({
         {tickets.length === 0 ? (
           <p className="py-4 text-center text-[10px] text-muted-foreground">Empty</p>
         ) : (
-          tickets.map((ticket) => <TechBoardDraggable key={ticket.id} ticket={ticket} onOpen={onOpen} />)
+          tickets.map((ticket) => (
+            <TechBoardDraggable
+              key={ticket.id}
+              ticket={ticket}
+              highlightOn={highlightOn}
+              onOpen={onOpen}
+            />
+          ))
         )}
       </div>
     </div>
@@ -264,8 +280,10 @@ function TechSupportDeskPage() {
     originFilter,
     dateFrom,
     dateTo,
+    highlightOn,
     tableSearch,
   } = filters;
+  const deskHighlightOn = highlightOn !== "off";
 
   const setFilter = useCallback(
     (patch: Partial<typeof FILTER_DEFAULTS>) => setFilters(patch),
@@ -543,15 +561,13 @@ function TechSupportDeskPage() {
 
       <DesignTicketFilterBar compact activeFilterCount={activeFilterCount} onClear={clearFilters}>
         <DesignTicketFilterField label="Search">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
-            <input
-              value={tableSearch}
-              onChange={(event) => setFilter({ tableSearch: event.target.value })}
-              placeholder="Ticket, subject, client"
-              className="h-8 w-full rounded-md border bg-background pl-7 pr-2 text-xs"
-            />
-          </div>
+          <TicketListSearch
+            value={tableSearch}
+            onChange={(value) => setFilter({ tableSearch: value })}
+            placeholder="Search tickets…"
+            highlightOn={deskHighlightOn}
+            onToggleHighlight={() => setFilter({ highlightOn: deskHighlightOn ? "off" : "on" })}
+          />
         </DesignTicketFilterField>
         <DesignTicketFilterField label="Type">
           <DesignTicketSelect
@@ -664,7 +680,7 @@ function TechSupportDeskPage() {
               density="compact"
               pageSize={25}
               getRowClassName={(ticket) =>
-                ticket.fromTracking ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined
+                deskHighlightOn && ticket.fromTracking ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined
               }
               onRowClick={(ticket) => openTicket(ticket.id)}
               actions={(ticket) => (
@@ -839,12 +855,15 @@ function TechSupportDeskPage() {
                   key={status}
                   status={status}
                   tickets={displayRows.filter((ticket) => ticket.status === status)}
+                  highlightOn={deskHighlightOn}
                   onOpen={openTicket}
                 />
               ))}
             </div>
             <DragOverlay>
-              {draggingTicket ? <TechBoardCard ticket={draggingTicket} overlay /> : null}
+              {draggingTicket ? (
+                <TechBoardCard ticket={draggingTicket} overlay highlightOn={deskHighlightOn} />
+              ) : null}
             </DragOverlay>
           </DndContext>
         )}

@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Eye, Headset, Link2, MoreHorizontal, Plus, Search, UserRoundPlus } from "lucide-react";
+import { Eye, Headset, Link2, MoreHorizontal, Plus, UserRoundPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -38,6 +38,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { PageWrap } from "@/components/page-header";
 import { TicketCreateDialog } from "@/components/tickets/ticket-create-dialog";
+import { TicketListSearch } from "@/components/tickets/ticket-list-search";
 import { Button } from "@/components/ui/button";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import { crmSalesManagerNamesMatch } from "@/lib/crm-account-access";
@@ -85,6 +86,7 @@ const TICKET_LIST_FILTER_DEFAULTS = {
   salesFilter: "all",
   supportDeskFilter: "all",
   techExecutiveFilter: "all",
+  highlightOn: "on",
   query: "",
 };
 
@@ -203,8 +205,10 @@ function ErpTicketTrackingPage() {
     salesFilter,
     supportDeskFilter,
     techExecutiveFilter,
+    highlightOn,
     query,
   } = listFilters;
+  const deskHighlightOn = highlightOn !== "off";
   const kpiFilter = normalizeKpiFilter(kpiFilterRaw);
 
   const setKpiFilter = useCallback(
@@ -572,16 +576,15 @@ function ErpTicketTrackingPage() {
               resultCount={filtered.length}
               resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
               trailing={
-                <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Subject, ID, company, executive…"
-                    aria-label="Search tickets"
-                    className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </div>
+                <TicketListSearch
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Search tickets…"
+                  highlightOn={deskHighlightOn}
+                  onToggleHighlight={() =>
+                    setListFilters({ highlightOn: deskHighlightOn ? "off" : "on" })
+                  }
+                />
               }
             >
               <DesignTicketFilterField label="Status" compact>
@@ -732,7 +735,9 @@ function ErpTicketTrackingPage() {
                   pageSize={25}
                   getRowClassName={(ticket) =>
                     cn(
-                      supportDeskIds.has(ticket.id) ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined,
+                      deskHighlightOn && supportDeskIds.has(ticket.id)
+                        ? SUPPORT_DESK_ROW_HIGHLIGHT
+                        : undefined,
                       previewId === ticket.id ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/20" : undefined,
                     )
                   }
@@ -769,31 +774,35 @@ function ErpTicketTrackingPage() {
                       header: "Ticket ID",
                       sortable: true,
                       render: (ticket) => (
-                        <div className="min-w-[7.5rem]">
-                          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                            <button
-                              type="button"
-                              className="text-xs font-semibold text-primary hover:underline"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewId(ticket.id);
-                              }}
-                            >
-                              {ticket.ticketNumber}
-                            </button>
-                            {ticket.supportDeskId ? (
-                              <Link
-                                to="/support/$ticketId"
-                                params={{ ticketId: ticket.supportDeskId }}
-                                className="text-[10px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {ticket.supportDeskId}
-                              </Link>
-                            ) : null}
-                          </div>
-                        </div>
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-primary hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewId(ticket.id);
+                          }}
+                        >
+                          {ticket.ticketNumber}
+                        </button>
                       ),
+                    },
+                    {
+                      key: "supportDeskId",
+                      header: "Desk ID",
+                      sortable: true,
+                      render: (ticket) =>
+                        ticket.supportDeskId ? (
+                          <Link
+                            to="/support/$ticketId"
+                            params={{ ticketId: ticket.supportDeskId }}
+                            className="whitespace-nowrap text-[11px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {ticket.supportDeskId}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ),
                     },
                     {
                       key: "subject",

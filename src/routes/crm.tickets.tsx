@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Eye, Headset, Link2, MoreHorizontal, Plus, Search, UserRoundPlus } from "lucide-react";
+import { Eye, Headset, Link2, MoreHorizontal, Plus, UserRoundPlus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -38,6 +38,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { PageWrap } from "@/components/page-header";
 import { TicketCreateDialog } from "@/components/tickets/ticket-create-dialog";
+import { TicketListSearch } from "@/components/tickets/ticket-list-search";
 import { Button } from "@/components/ui/button";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
 import {
@@ -86,6 +87,7 @@ const TICKET_LIST_FILTER_DEFAULTS = {
   salesFilter: "all",
   supportDeskFilter: "all",
   techExecutiveFilter: "all",
+  highlightOn: "on",
   query: "",
 };
 
@@ -197,8 +199,10 @@ function CrmTicketTrackingPage() {
     salesFilter,
     supportDeskFilter,
     techExecutiveFilter,
+    highlightOn,
     query,
   } = listFilters;
+  const deskHighlightOn = highlightOn !== "off";
   const kpiFilter = normalizeKpiFilter(kpiFilterRaw);
 
   const setKpiFilter = useCallback(
@@ -575,16 +579,15 @@ function CrmTicketTrackingPage() {
               resultCount={filtered.length}
               resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
               trailing={
-                <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Subject, ID, account, executive…"
-                    aria-label="Search tickets"
-                    className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </div>
+                <TicketListSearch
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Search tickets…"
+                  highlightOn={deskHighlightOn}
+                  onToggleHighlight={() =>
+                    setListFilters({ highlightOn: deskHighlightOn ? "off" : "on" })
+                  }
+                />
               }
             >
               <DesignTicketFilterField label="Status" compact>
@@ -740,7 +743,9 @@ function CrmTicketTrackingPage() {
                   pageSize={25}
                   getRowClassName={(t) =>
                     cn(
-                      supportDeskIds.has(t.id) ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined,
+                      deskHighlightOn && supportDeskIds.has(t.id)
+                        ? SUPPORT_DESK_ROW_HIGHLIGHT
+                        : undefined,
                       previewId === t.id ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/20" : undefined,
                     )
                   }
@@ -780,31 +785,35 @@ function CrmTicketTrackingPage() {
                       header: "Ticket ID",
                       sortable: true,
                       render: (t) => (
-                        <div className="min-w-[7.5rem]">
-                          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                            <button
-                              type="button"
-                              className="text-xs font-semibold text-primary hover:underline"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewId(t.id);
-                              }}
-                            >
-                              {t.ticketNumber}
-                            </button>
-                            {t.supportDeskId ? (
-                              <Link
-                                to="/crm/support/$ticketId"
-                                params={{ ticketId: t.supportDeskId }}
-                                className="text-[10px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {t.supportDeskId}
-                              </Link>
-                            ) : null}
-                          </div>
-                        </div>
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-primary hover:underline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewId(t.id);
+                          }}
+                        >
+                          {t.ticketNumber}
+                        </button>
                       ),
+                    },
+                    {
+                      key: "supportDeskId",
+                      header: "Desk ID",
+                      sortable: true,
+                      render: (t) =>
+                        t.supportDeskId ? (
+                          <Link
+                            to="/crm/support/$ticketId"
+                            params={{ ticketId: t.supportDeskId }}
+                            className="whitespace-nowrap text-[11px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {t.supportDeskId}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ),
                     },
                     {
                       key: "subject",

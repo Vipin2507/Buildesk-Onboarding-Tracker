@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, useChildMatches, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
-import { Eye, Kanban, LifeBuoy, List, Plus, Search } from "lucide-react";
+import { Eye, Kanban, LifeBuoy, List, Plus } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -31,6 +31,7 @@ import {
 import { EmptyState } from "@/components/empty-state";
 import { EntityFormModal } from "@/components/entity-form-modal";
 import { PageWrap } from "@/components/page-header";
+import { TicketListSearch } from "@/components/tickets/ticket-list-search";
 import { Button } from "@/components/ui/button";
 import { TICKET_KANBAN_COLUMNS } from "@/data/constants";
 import { useSessionFilterState } from "@/hooks/use-session-filter";
@@ -70,6 +71,7 @@ const SUPPORT_LIST_FILTER_DEFAULTS = {
   originFilter: "all",
   dateFrom: "",
   dateTo: "",
+  highlightOn: "on",
   tableSearch: "",
 };
 
@@ -153,8 +155,10 @@ function CrmSupportDeskPage() {
     originFilter,
     dateFrom,
     dateTo,
+    highlightOn,
     tableSearch,
   } = listFilters;
+  const deskHighlightOn = highlightOn !== "off";
 
   const setKpiFilter = useCallback(
     (value: KpiFilterId) => setListFilters({ kpiFilter: value }),
@@ -414,16 +418,15 @@ function CrmSupportDeskPage() {
             resultCount={filtered.length}
             resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
             trailing={
-              <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
-                  placeholder="Search tickets…"
-                  aria-label="Search tickets"
-                  className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
-                />
-              </div>
+              <TicketListSearch
+                value={tableSearch}
+                onChange={setTableSearch}
+                placeholder="Search tickets…"
+                highlightOn={deskHighlightOn}
+                onToggleHighlight={() =>
+                  setListFilters({ highlightOn: deskHighlightOn ? "off" : "on" })
+                }
+              />
             }
           >
             <DesignTicketFilterField label="Account" compact>
@@ -540,7 +543,9 @@ function CrmSupportDeskPage() {
                   density="compact"
                   pageSize={25}
                   getRowClassName={(t) =>
-                    isSupportTicketFromTracking(t) ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined
+                    deskHighlightOn && isSupportTicketFromTracking(t)
+                      ? SUPPORT_DESK_ROW_HIGHLIGHT
+                      : undefined
                   }
                   onRowClick={(t) =>
                     void navigate({ to: "/crm/support/$ticketId", params: { ticketId: t.id } })
@@ -755,7 +760,8 @@ function CrmSupportDeskPage() {
                         params={{ ticketId: t.id }}
                         className={cn(
                           "block rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]",
-                          isSupportTicketFromTracking(t) &&
+                          deskHighlightOn &&
+                            isSupportTicketFromTracking(t) &&
                             "border-amber-400/70 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10",
                         )}
                       >
