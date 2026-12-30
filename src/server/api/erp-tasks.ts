@@ -337,8 +337,12 @@ export const updateErpFollowUpTask = createServerFn({ method: "POST" })
         })
       : null;
 
+    const nextCompanyId = patch.companyId?.trim() || existing.companyId;
+    if (nextCompanyId !== existing.companyId) assertErpCompany(nextCompanyId);
+
     db.update(t.followUpTasks)
       .set({
+        companyId: nextCompanyId,
         title: patch.title ?? existing.title,
         description: patch.description !== undefined ? patch.description : existing.description,
         status: nextStatus,

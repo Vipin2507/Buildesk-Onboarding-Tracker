@@ -503,29 +503,26 @@ export function ErpTasksHub({ tab, onTabChange, selectedTaskId, onSelectTask }: 
         submitLabel={editing ? "Save task" : "Create task"}
         onSubmit={submit}
       >
-        {!editing ? (
-          <label className="mb-3 block text-xs font-medium">
-            Company
-            <select
-              className="mt-1 h-9 w-full rounded-md border px-3 text-sm"
-              value={createCompanyId}
-              onChange={(e) => {
-                setCreateCompanyId(e.target.value);
-              }}
-            >
-              <option value="">Select company</option>
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : editingCompany ? (
-          <p className="mb-3 text-xs text-muted-foreground">
-            Company: <span className="font-medium text-foreground">{editingCompany.name}</span>
-          </p>
-        ) : null}
+        <label className="mb-3 block text-xs font-medium">
+          Company
+          <select
+            className="mt-1 h-9 w-full rounded-md border px-3 text-sm"
+            value={createCompanyId || editing?.companyId || ""}
+            onChange={(e) => {
+              setCreateCompanyId(e.target.value);
+            }}
+          >
+            <option value="">Select company</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+            {editing && !companies.some((c) => c.id === editing.companyId) ? (
+              <option value={editing.companyId}>{editingCompany?.name ?? "Current company"}</option>
+            ) : null}
+          </select>
+        </label>
 
         <TaskFormFields
           {...form}

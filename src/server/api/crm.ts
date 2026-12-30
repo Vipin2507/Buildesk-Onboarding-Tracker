@@ -862,9 +862,25 @@ export const updateFollowUpTask = createServerFn({ method: "POST" })
     const nextTitle = patch.title ?? existing.title;
     const nextDescription =
       patch.description !== undefined ? patch.description : existing.description;
+    const internalTask = isInternalFollowUpTask(existing);
+    let nextCompanyId = existing.companyId;
+    if (!internalTask && patch.companyId && patch.companyId !== existing.companyId) {
+      if (existing.source === "booking" || existing.bookingAppointmentId) {
+        throw new ApiError(400, "Meeting tasks stay on their account");
+      }
+      const account = db
+        .select()
+        .from(t.crmAccounts)
+        .where(eq(t.crmAccounts.id, patch.companyId))
+        .get();
+      if (!account) throw new ApiError(404, "Account not found");
+      assertCanManageFollowUpTask(user, patch.companyId, false, assigneeIdsFromTaskRow(existing));
+      nextCompanyId = patch.companyId;
+    }
 
     db.update(t.followUpTasks)
       .set({
+        companyId: nextCompanyId,
         title: nextTitle,
         description: nextDescription,
         status: nextStatus,
@@ -910,7 +926,7 @@ export const updateFollowUpTask = createServerFn({ method: "POST" })
         : "task_updated";
 
     writeCrmEvent({
-      companyId: existing.companyId,
+      companyId: nextCompanyId,
       entityType: "task",
       taskId: data.id,
       eventType,
@@ -918,6 +934,7 @@ export const updateFollowUpTask = createServerFn({ method: "POST" })
       actorName: user.name,
       remark,
       oldValues: {
+        companyId: existing.companyId,
         status: existing.status,
         dueDate: existing.dueDate,
         startTime: existing.startTime,
@@ -925,6 +942,7 @@ export const updateFollowUpTask = createServerFn({ method: "POST" })
         assigneeUserId: existing.assigneeUserId,
       },
       newValues: {
+        companyId: nextCompanyId,
         status: nextStatus,
         dueDate: schedule.dueDate,
         startTime: schedule.startTime,

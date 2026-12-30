@@ -903,11 +903,37 @@ export function CrmTasksHub({ tab, onTabChange, selectedTaskId, onSelectTask }: 
             Type:{" "}
             <span className="font-medium text-foreground">{INTERNAL_CRM_TASK_ACCOUNT_LABEL}</span>
           </p>
-        ) : editingAccount ? (
-          <p className="mb-3 text-xs text-muted-foreground">
-            Account: <span className="font-medium text-foreground">{editingAccount.name}</span>
-          </p>
-        ) : null}
+        ) : (
+          <div className="mb-3 space-y-1.5">
+            <div className="text-xs font-medium">Account</div>
+            <DesignTicketSearchableSelect
+              value={createAccountId || editing.companyId}
+              placeholder="Search account…"
+              emptyLabel="No accounts found"
+              disabled={editing.source === "booking"}
+              options={[
+                ...visibleAccounts.map((a) => ({ value: a.id, label: a.name })),
+                ...(!visibleAccounts.some((a) => a.id === editing.companyId)
+                  ? [
+                      {
+                        value: editing.companyId,
+                        label:
+                          visibleAccounts.find((a) => a.id === editing.companyId)?.name ??
+                          editingAccount?.name ??
+                          "Current account",
+                      },
+                    ]
+                  : []),
+              ]}
+              onChange={setCreateAccountId}
+            />
+            {editing.source === "booking" ? (
+              <p className="text-[10px] text-muted-foreground">
+                Meeting tasks stay on the account they were booked for.
+              </p>
+            ) : null}
+          </div>
+        )}
 
         <TaskFormFields
           {...form}
