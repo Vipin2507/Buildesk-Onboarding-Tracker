@@ -1209,14 +1209,14 @@ function CrmAccountsPage() {
             resultCount={filtered.length}
             resultLabel={filtered.length === 1 ? "account" : "accounts"}
             trailing={
-              <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <div className="relative min-w-[180px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground/70" />
                 <input
                   value={tableSearch}
                   onChange={(e) => setTableSearch(e.target.value)}
                   placeholder="Search accounts…"
                   aria-label="Search accounts"
-                  className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
+                  className="h-8 w-full rounded-md border border-slate-400 bg-card pl-8 pr-3 text-xs text-foreground shadow-sm outline-none placeholder:text-slate-500 focus:border-primary focus:ring-2 focus:ring-ring/40 dark:border-slate-500 dark:placeholder:text-slate-400"
                 />
               </div>
             }
