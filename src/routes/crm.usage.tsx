@@ -1,10 +1,11 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Download, Info, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { CrmUsageAnalysis } from "@/components/crm/crm-usage-analysis";
 import { CrmUsageExportModal } from "@/components/crm/crm-usage-export-modal";
 import { DataTable } from "@/components/data-table";
 import {
@@ -250,6 +251,7 @@ function CrmUsagePage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [tableSort, setTableSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
+  const [pageTab, setPageTab] = useState<"list" | "analysis">("list");
 
   // Sync incoming route search params or roll over relative window if needed
   useEffect(() => {
@@ -620,6 +622,43 @@ function CrmUsagePage() {
         </div>
       </header>
 
+      <div
+        className="mt-3 flex items-end gap-6 border-b border-border"
+        role="tablist"
+        aria-label="Usage views"
+      >
+        {(
+          [
+            { id: "list", label: "Usage List" },
+            { id: "analysis", label: "CRM Usage Analysis" },
+          ] as const
+        ).map((tab) => {
+          const active = pageTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setPageTab(tab.id)}
+              className={cn(
+                "relative -mb-px pb-2 text-sm leading-none transition-colors",
+                active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {tab.label}
+              {active ? (
+                <motion.span
+                  layoutId="crm-usage-view-tab"
+                  className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="usage-toolbar">
         <div className="usage-windows" role="tablist" aria-label="Usage window">
           {WINDOWS.map((item) => {
@@ -653,47 +692,76 @@ function CrmUsagePage() {
             );
           })}
         </div>
-        <div className="usage-search">
-          <input
-            value={query}
-            onChange={(event) => setFilters({ query: event.target.value })}
-            placeholder="Search account, user ID, city, sales, or support..."
-            aria-label="Search accounts"
-          />
-          {query ? (
-            <button type="button" onClick={() => setFilters({ query: "" })} title="Clear search">
-              <X className="h-3.5 w-3.5" />
+        {pageTab === "list" ? (
+          <>
+            <div className="usage-search">
+              <input
+                value={query}
+                onChange={(event) => setFilters({ query: event.target.value })}
+                placeholder="Search account, user ID, city, sales, or support..."
+                aria-label="Search accounts"
+              />
+              {query ? (
+                <button type="button" onClick={() => setFilters({ query: "" })} title="Clear search">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              className="usage-filter-btn"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Filters
+              {drawerFilters > 0 ? <span className="usage-count">{drawerFilters}</span> : null}
             </button>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          className="usage-filter-btn"
-          aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen((open) => !open)}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          Filters
-          {drawerFilters > 0 ? <span className="usage-count">{drawerFilters}</span> : null}
-        </button>
-        {hasActiveFilters ? (
-          <button type="button" className="usage-reset" onClick={clearFilters}>
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset
-          </button>
-        ) : null}
-        {filterChips.length > 0 ? (
-          <div className="usage-chips">
-            {filterChips.map((chip) => (
-              <button key={chip.id} type="button" className="usage-chip-btn" onClick={() => setFilters(chip.patch)}>
-                {chip.label}
-                <X className="h-3 w-3" />
+            {hasActiveFilters ? (
+              <button type="button" className="usage-reset" onClick={clearFilters}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
               </button>
-            ))}
-          </div>
+            ) : null}
+            {filterChips.length > 0 ? (
+              <div className="usage-chips">
+                {filterChips.map((chip) => (
+                  <button key={chip.id} type="button" className="usage-chip-btn" onClick={() => setFilters(chip.patch)}>
+                    {chip.label}
+                    <X className="h-3 w-3" />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </>
         ) : null}
       </div>
 
+      <AnimatePresence mode="wait" initial={false}>
+      {pageTab === "analysis" ? (
+        <motion.div
+          key="analysis"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <CrmUsageAnalysis
+            rows={rows}
+            loading={loading}
+            from={from}
+            to={to}
+            onOpenAccount={openAccount}
+          />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="list"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
       <div className={cn("usage-drawer", filtersOpen && "is-open")} {...(!filtersOpen ? { inert: true } : {})}>
         <div className="usage-drawer-inner">
           <div className="usage-filters">
@@ -990,6 +1058,9 @@ function CrmUsagePage() {
         ]}
       />
       </div>
+        </motion.div>
+      )}
+      </AnimatePresence>
       <CrmUsageExportModal
         open={exportOpen}
         onOpenChange={setExportOpen}

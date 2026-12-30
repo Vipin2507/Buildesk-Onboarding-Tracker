@@ -2399,6 +2399,91 @@ button.aa-row:focus-visible {
   font-size: var(--type-micro);
 }
 
+.ua-page { padding-top: 4px; }
+.ua-window {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.ua-select {
+  height: 32px;
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  padding: 0 8px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.ua-kpis { grid-template-columns: 1fr 1fr; }
+@media (min-width: 1280px) {
+  .ua-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+.ua-seg-both { background: #0d9488; }
+.ua-seg-using { background: #2563eb; }
+.ua-seg-calls { background: #f59e0b; }
+.ua-seg-leads { background: #f97316; }
+.ua-seg-quiet { background: #ef4444; }
+.ua-seg-error { background: #e11d48; }
+.ua-seg-off { background: #94a3b8; }
+.ua-seg-missing { background: #cbd5e1; }
+.ua-donut { display: flex; flex-direction: column; gap: 8px; }
+.ua-funnel { display: flex; flex-direction: column; gap: 8px; }
+.ua-funnel-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.ua-funnel-meta span { color: var(--text-secondary); }
+.ua-funnel-meta b { font-variant-numeric: tabular-nums; }
+.ua-funnel-meta em {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+.ua-risk { display: flex; flex-direction: column; }
+.ua-risk-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: transparent;
+  padding: 7px 0;
+  text-align: left;
+  cursor: pointer;
+}
+.ua-risk-row:first-child { border-top: 0; }
+.ua-risk-row:hover { color: var(--primary-700); }
+.ua-risk-name {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ua-risk-meta,
+.ua-risk-users {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ua-risk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+@media (max-width: 720px) {
+  .ua-risk-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .ua-risk-meta { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aa-kpi,
   .aa-kpi::before,
