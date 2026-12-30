@@ -1,3 +1,4 @@
+import { isAdminRoleKey } from "@/lib/permissions";
 import type { ProductScope, User } from "@/types/user";
 
 export function isCrmUser(user: Pick<User, "productScope"> | null | undefined): boolean {
@@ -8,6 +9,13 @@ export function isTechDeskUser(
   user: Pick<User, "techDesk" | "platformOwner"> | null | undefined,
 ): boolean {
   return Boolean(user?.techDesk) && !user?.platformOwner;
+}
+
+/** Platform admins who should receive admin broadcasts. Tech desk logins are excluded. */
+export function isNotificationAdmin(
+  user: Pick<User, "role" | "techDesk" | "platformOwner"> | null | undefined,
+): boolean {
+  return Boolean(user) && isAdminRoleKey(user?.role) && !isTechDeskUser(user);
 }
 
 /** Tech admin sees every Support Desk ticket. */

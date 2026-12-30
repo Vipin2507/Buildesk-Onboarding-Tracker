@@ -107,6 +107,14 @@ export function ensureTechDeskSchema() {
   if (!columns.some((column) => column.name === "tech_admin")) {
     sqlite.exec(`ALTER TABLE users ADD COLUMN tech_admin INTEGER NOT NULL DEFAULT 0`);
   }
+  sqlite.exec(`
+    UPDATE users
+    SET role = CASE WHEN tech_admin = 1 THEN 'Tech Admin' ELSE 'Viewer' END,
+        updated_at = datetime('now')
+    WHERE tech_desk = 1
+      AND IFNULL(platform_owner, 0) = 0
+      AND lower(trim(role)) = 'admin'
+  `);
   schemaReady = true;
 }
 

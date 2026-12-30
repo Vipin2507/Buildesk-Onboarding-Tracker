@@ -16,6 +16,7 @@ import { Eye, Kanban, LifeBuoy, List, Plus, Search } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { DatePickerField } from "@/components/date-picker-field";
 import { DataTable } from "@/components/data-table";
 import { CrmSupportKpiCards } from "@/components/crm/support/crm-support-kpi-cards";
 import {
@@ -59,6 +60,12 @@ import {
 import { MultiAssigneeSelect } from "@/components/tasks/multi-assignee-select";
 import { isTicketOpen } from "@/lib/tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
+import {
+  isSupportTicketFromTracking,
+  matchesDateRange,
+  matchesSupportExecutive,
+  SUPPORT_DESK_ROW_HIGHLIGHT,
+} from "@/lib/ticket-support-link";
 import { cn, formatDate } from "@/lib/utils";
 import {
   useAuthStore,
@@ -77,6 +84,10 @@ const FILTER_DEFAULTS = {
   typeFilter: "all",
   priorityFilter: "all",
   assigneeFilter: "all",
+  stageFilter: "all",
+  originFilter: "all",
+  dateFrom: "",
+  dateTo: "",
   tableSearch: "",
 };
 
@@ -95,6 +106,7 @@ type BoardTicket = {
   priority: TicketPriority;
   sourceLabel: string;
   clientLabel: string;
+  fromTracking: boolean;
 };
 
 function TechBoardCard({
@@ -115,11 +127,15 @@ function TechBoardCard({
         overlay
           ? "shadow-lg ring-1 ring-primary/30"
           : "hover:border-primary/40 hover:bg-primary/[0.03]",
+        ticket.fromTracking &&
+          "border-amber-400/70 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10",
       )}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-semibold text-primary">{ticket.id}</span>
-        <span className="text-[10px] font-semibold text-muted-foreground">{ticket.sourceLabel}</span>
+        <span className="text-[10px] font-semibold text-muted-foreground">
+          {ticket.fromTracking ? "Tracking" : ticket.sourceLabel}
+        </span>
       </div>
       <div className="mt-0.5 text-xs font-medium leading-snug">{ticket.title}</div>
       <div className="mt-1 truncate text-[10px] text-muted-foreground">{ticket.clientLabel}</div>
@@ -238,7 +254,18 @@ function TechSupportDeskPage() {
     priority: "Medium" as TicketPriority,
   });
   const [filters, setFilters] = useSessionFilterState("admin.tech-support.list", FILTER_DEFAULTS);
-  const { kpiFilter, sourceFilter, typeFilter, priorityFilter, assigneeFilter, tableSearch } = filters;
+  const {
+    kpiFilter,
+    sourceFilter,
+    typeFilter,
+    priorityFilter,
+    assigneeFilter,
+    stageFilter,
+    originFilter,
+    dateFrom,
+    dateTo,
+    tableSearch,
+  } = filters;
 
   const setFilter = useCallback(
     (patch: Partial<typeof FILTER_DEFAULTS>) => setFilters(patch),
@@ -293,15 +320,11 @@ function TechSupportDeskPage() {
       if (!matchesKpi(ticket, kpiFilter)) return false;
       if (typeFilter !== "all" && ticket.type !== typeFilter) return false;
       if (priorityFilter !== "all" && ticket.priority !== priorityFilter) return false;
-      const assigneeIds = ticketSupportAssigneeIds(ticket);
-      if (assigneeFilter === "unassigned" && assigneeIds.length > 0) return false;
-      if (
-        assigneeFilter !== "all" &&
-        assigneeFilter !== "unassigned" &&
-        !assigneeIds.includes(assigneeFilter)
-      ) {
-        return false;
-      }
+      if (stageFilter !== "all" && ticket.status !== stageFilter) return false;
+      if (!matchesSupportExecutive(ticket, assigneeFilter)) return false;
+      if (originFilter === "tracking" && !isSupportTicketFromTracking(ticket)) return false;
+      if (originFilter === "desk" && isSupportTicketFromTracking(ticket)) return false;
+      if (!matchesDateRange(ticket.raisedOn, dateFrom, dateTo)) return false;
       if (!q) return true;
       return (
         ticket.title.toLowerCase().includes(q) ||
@@ -309,7 +332,19 @@ function TechSupportDeskPage() {
         clientName(ticket).toLowerCase().includes(q)
       );
     });
-  }, [scoped, kpiFilter, typeFilter, priorityFilter, assigneeFilter, tableSearch, clientName]);
+  }, [
+    scoped,
+    kpiFilter,
+    typeFilter,
+    priorityFilter,
+    assigneeFilter,
+    stageFilter,
+    originFilter,
+    dateFrom,
+    dateTo,
+    tableSearch,
+    clientName,
+  ]);
 
   const displayRows = useMemo(
     () =>
@@ -320,6 +355,7 @@ function TechSupportDeskPage() {
           ...ticket,
           sourceLabel: isCrmTicket(ticket) ? "CRM" : "ERP",
           clientLabel: clientName(ticket),
+          fromTracking: isSupportTicketFromTracking(ticket),
           assigneeName: formatAssigneeNames(ticketSupportAssigneeIds(ticket), userName),
           daysOpen: supportDaysOpen(
             ticket.raisedOn,
@@ -336,6 +372,10 @@ function TechSupportDeskPage() {
     typeFilter !== "all",
     priorityFilter !== "all",
     assigneeFilter !== "all",
+    stageFilter !== "all",
+    originFilter !== "all",
+    Boolean(dateFrom),
+    Boolean(dateTo),
     Boolean(tableSearch),
   ].filter(Boolean).length;
 
@@ -536,19 +576,58 @@ function TechSupportDeskPage() {
           />
         </DesignTicketFilterField>
         {isTechDeskLimitedUser(currentUser) ? null : (
-          <DesignTicketFilterField label="Assignee">
+          <DesignTicketFilterField label="Executive">
             <DesignTicketSelect
               compact
               value={assigneeFilter}
               onChange={(value) => setFilter({ assigneeFilter: value })}
               options={[
-                { value: "all", label: "All assignees" },
+                { value: "all", label: "All executives" },
                 { value: "unassigned", label: "Unassigned" },
                 ...techUsers.map((user) => ({ value: user.id, label: user.name })),
               ]}
             />
           </DesignTicketFilterField>
         )}
+        <DesignTicketFilterField label="Stage">
+          <DesignTicketSelect
+            compact
+            value={stageFilter}
+            onChange={(value) => setFilter({ stageFilter: value })}
+            options={[
+              { value: "all", label: "All stages" },
+              ...TICKET_KANBAN_COLUMNS.map((status) => ({ value: status, label: status })),
+            ]}
+          />
+        </DesignTicketFilterField>
+        <DesignTicketFilterField label="Origin">
+          <DesignTicketSelect
+            compact
+            value={originFilter}
+            onChange={(value) => setFilter({ originFilter: value })}
+            options={[
+              { value: "all", label: "All origins" },
+              { value: "tracking", label: "From Ticket Tracking" },
+              { value: "desk", label: "Created on Support Desk" },
+            ]}
+          />
+        </DesignTicketFilterField>
+        <DesignTicketFilterField label="From date">
+          <DatePickerField
+            compact
+            value={dateFrom}
+            onChange={(value) => setFilter({ dateFrom: value })}
+            placeholder="From"
+          />
+        </DesignTicketFilterField>
+        <DesignTicketFilterField label="To date">
+          <DatePickerField
+            compact
+            value={dateTo}
+            onChange={(value) => setFilter({ dateTo: value })}
+            placeholder="To"
+          />
+        </DesignTicketFilterField>
       </DesignTicketFilterBar>
 
       <div ref={tableRef}>
@@ -584,6 +663,9 @@ function TechSupportDeskPage() {
               hideSearch
               density="compact"
               pageSize={25}
+              getRowClassName={(ticket) =>
+                ticket.fromTracking ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined
+              }
               onRowClick={(ticket) => openTicket(ticket.id)}
               actions={(ticket) => (
                 <Button
@@ -602,7 +684,16 @@ function TechSupportDeskPage() {
                   key: "id",
                   header: "Ticket ID",
                   sortable: true,
-                  render: (ticket) => <span className="text-xs font-semibold text-primary">{ticket.id}</span>,
+                  render: (ticket) => (
+                    <div>
+                      <span className="text-xs font-semibold text-primary">{ticket.id}</span>
+                      {ticket.fromTracking ? (
+                        <div className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                          From Tracking
+                        </div>
+                      ) : null}
+                    </div>
+                  ),
                 },
                 {
                   key: "title",

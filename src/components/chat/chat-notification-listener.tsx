@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { isCrmChatSession } from "@/lib/crm-tickets";
-import { isCrmUser } from "@/lib/product-scope";
+import { isCrmUser, isNotificationAdmin } from "@/lib/product-scope";
 import { useAuthStore } from "@/stores";
 import { useChatStore } from "@/stores/useChatStore";
 
@@ -19,7 +19,7 @@ export function ChatNotificationListener() {
     if (!user) return;
 
     const crmUser = isCrmUser(user);
-    const isAdmin = user.role === "Admin";
+    const isAdmin = isNotificationAdmin(user);
 
     for (const session of sessions) {
       if (session.status === "closed") continue;

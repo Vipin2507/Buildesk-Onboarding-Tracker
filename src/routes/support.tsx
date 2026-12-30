@@ -5,6 +5,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 
+import { DatePickerField } from "@/components/date-picker-field";
 import { DataTable } from "@/components/data-table";
 import { CrmSupportKpiCards } from "@/components/crm/support/crm-support-kpi-cards";
 import {
@@ -39,6 +40,12 @@ import { isTechDeskAssignee, techDeskSelfAssignIds } from "@/lib/product-scope";
 import { formatAssigneeNames, ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import { isTicketOpen } from "@/lib/tickets";
 import { SUPPORT_PRIORITIES, SUPPORT_TYPES } from "@/lib/support-tracking";
+import {
+  isSupportTicketFromTracking,
+  matchesDateRange,
+  matchesSupportExecutive,
+  SUPPORT_DESK_ROW_HIGHLIGHT,
+} from "@/lib/ticket-support-link";
 import { cn, formatDate } from "@/lib/utils";
 import {
   useAuthStore,
@@ -67,6 +74,11 @@ const SUPPORT_LIST_FILTER_DEFAULTS = {
   companyFilter: "all",
   typeFilter: "all",
   priorityFilter: "all",
+  stageFilter: "all",
+  executiveFilter: "all",
+  originFilter: "all",
+  dateFrom: "",
+  dateTo: "",
   tableSearch: "",
 };
 
@@ -144,7 +156,18 @@ function ErpSupportDeskPage() {
     "erp.support.list",
     SUPPORT_LIST_FILTER_DEFAULTS,
   );
-  const { kpiFilter, companyFilter, typeFilter, priorityFilter, tableSearch } = listFilters;
+  const {
+    kpiFilter,
+    companyFilter,
+    typeFilter,
+    priorityFilter,
+    stageFilter,
+    executiveFilter,
+    originFilter,
+    dateFrom,
+    dateTo,
+    tableSearch,
+  } = listFilters;
 
   const setKpiFilter = useCallback(
     (value: KpiFilterId) => setListFilters({ kpiFilter: value }),
@@ -160,6 +183,26 @@ function ErpSupportDeskPage() {
   );
   const setPriorityFilter = useCallback(
     (value: string) => setListFilters({ priorityFilter: value }),
+    [setListFilters],
+  );
+  const setStageFilter = useCallback(
+    (value: string) => setListFilters({ stageFilter: value }),
+    [setListFilters],
+  );
+  const setExecutiveFilter = useCallback(
+    (value: string) => setListFilters({ executiveFilter: value }),
+    [setListFilters],
+  );
+  const setOriginFilter = useCallback(
+    (value: string) => setListFilters({ originFilter: value }),
+    [setListFilters],
+  );
+  const setDateFrom = useCallback(
+    (value: string) => setListFilters({ dateFrom: value }),
+    [setListFilters],
+  );
+  const setDateTo = useCallback(
+    (value: string) => setListFilters({ dateTo: value }),
     [setListFilters],
   );
   const setTableSearch = useCallback(
@@ -184,6 +227,11 @@ function ErpSupportDeskPage() {
       if (companyFilter !== "all" && t.companyId !== companyFilter) return false;
       if (typeFilter !== "all" && t.type !== typeFilter) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
+      if (stageFilter !== "all" && t.status !== stageFilter) return false;
+      if (!matchesSupportExecutive(t, executiveFilter)) return false;
+      if (originFilter === "tracking" && !isSupportTicketFromTracking(t)) return false;
+      if (originFilter === "desk" && isSupportTicketFromTracking(t)) return false;
+      if (!matchesDateRange(t.raisedOn, dateFrom, dateTo)) return false;
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -191,13 +239,31 @@ function ErpSupportDeskPage() {
         companyName(t.companyId).toLowerCase().includes(q)
       );
     });
-  }, [erpTickets, kpiFilter, companyFilter, typeFilter, priorityFilter, tableSearch, companyName]);
+  }, [
+    erpTickets,
+    kpiFilter,
+    companyFilter,
+    typeFilter,
+    priorityFilter,
+    stageFilter,
+    executiveFilter,
+    originFilter,
+    dateFrom,
+    dateTo,
+    tableSearch,
+    companyName,
+  ]);
 
   const activeFilterCount = [
     kpiFilter !== "all",
     companyFilter !== "all",
     typeFilter !== "all",
     priorityFilter !== "all",
+    stageFilter !== "all",
+    executiveFilter !== "all",
+    originFilter !== "all",
+    Boolean(dateFrom),
+    Boolean(dateTo),
     Boolean(tableSearch),
   ].filter(Boolean).length;
 
@@ -351,67 +417,110 @@ function ErpSupportDeskPage() {
         />
       </motion.div>
 
+      <motion.div variants={ticketSectionVariants} className="-mx-3 sm:-mx-4 lg:-mx-5">
+        <div className="px-3 sm:px-4 lg:px-5">
+          <DesignTicketFilterBar
+            variant="inline"
+            compact
+            className="xl:grid-cols-3 2xl:grid-cols-4"
+            activeFilterCount={activeFilterCount}
+            onClear={clearFilters}
+            onApply={applyFilters}
+            resultCount={filtered.length}
+            resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
+            trailing={
+              <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={tableSearch}
+                  onChange={(e) => setTableSearch(e.target.value)}
+                  placeholder="Search tickets…"
+                  aria-label="Search tickets"
+                  className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
+                />
+              </div>
+            }
+          >
+            <DesignTicketFilterField label="Company" compact>
+              <DesignTicketSelect
+                compact
+                value={companyFilter}
+                onChange={setCompanyFilter}
+                options={[
+                  { value: "all", label: "All companies" },
+                  ...companyOptions.map((company) => ({ value: company.id, label: company.name })),
+                ]}
+              />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="Type" compact>
+              <DesignTicketSelect
+                compact
+                value={typeFilter}
+                onChange={setTypeFilter}
+                options={[
+                  { value: "all", label: "All types" },
+                  ...SUPPORT_TYPES.map((t) => ({ value: t, label: t })),
+                ]}
+              />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="Priority" compact>
+              <DesignTicketSelect
+                compact
+                value={priorityFilter}
+                onChange={setPriorityFilter}
+                options={[
+                  { value: "all", label: "All priorities" },
+                  ...SUPPORT_PRIORITIES.map((p) => ({ value: p, label: p })),
+                ]}
+              />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="Stage" compact>
+              <DesignTicketSelect
+                compact
+                value={stageFilter}
+                onChange={setStageFilter}
+                options={[
+                  { value: "all", label: "All stages" },
+                  ...TICKET_KANBAN_COLUMNS.map((status) => ({ value: status, label: status })),
+                ]}
+              />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="Executive" compact>
+              <DesignTicketSelect
+                compact
+                value={executiveFilter}
+                onChange={setExecutiveFilter}
+                options={[
+                  { value: "all", label: "All executives" },
+                  { value: "unassigned", label: "Unassigned" },
+                  ...assignees.map((user) => ({ value: user.id, label: user.name })),
+                ]}
+              />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="Origin" compact>
+              <DesignTicketSelect
+                compact
+                value={originFilter}
+                onChange={setOriginFilter}
+                options={[
+                  { value: "all", label: "All origins" },
+                  { value: "tracking", label: "From Ticket Tracking" },
+                  { value: "desk", label: "Created on Support Desk" },
+                ]}
+              />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="From date" compact>
+              <DatePickerField compact value={dateFrom} onChange={setDateFrom} placeholder="From" />
+            </DesignTicketFilterField>
+            <DesignTicketFilterField label="To date" compact>
+              <DatePickerField compact value={dateTo} onChange={setDateTo} placeholder="To" />
+            </DesignTicketFilterField>
+          </DesignTicketFilterBar>
+        </div>
+      </motion.div>
+
       {view === "list" ? (
         <motion.div variants={ticketSectionVariants} className="-mx-3 sm:-mx-4 lg:-mx-5">
-          <div className="px-3 sm:px-4 lg:px-5">
-            <DesignTicketFilterBar
-              variant="inline"
-              compact
-              className="xl:grid-cols-3"
-              activeFilterCount={activeFilterCount}
-              onClear={clearFilters}
-              onApply={applyFilters}
-              resultCount={filtered.length}
-              resultLabel={filtered.length === 1 ? "ticket" : "tickets"}
-              trailing={
-                <div className="relative min-w-[140px] flex-1 sm:max-w-xs">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <input
-                    value={tableSearch}
-                    onChange={(e) => setTableSearch(e.target.value)}
-                    placeholder="Search tickets…"
-                    aria-label="Search tickets"
-                    className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
-                  />
-                </div>
-              }
-            >
-              <DesignTicketFilterField label="Company" compact>
-                <DesignTicketSelect
-                  compact
-                  value={companyFilter}
-                  onChange={setCompanyFilter}
-                  options={[
-                    { value: "all", label: "All companies" },
-                    ...companyOptions.map((company) => ({ value: company.id, label: company.name })),
-                  ]}
-                />
-              </DesignTicketFilterField>
-              <DesignTicketFilterField label="Type" compact>
-                <DesignTicketSelect
-                  compact
-                  value={typeFilter}
-                  onChange={setTypeFilter}
-                  options={[
-                    { value: "all", label: "All types" },
-                    ...SUPPORT_TYPES.map((t) => ({ value: t, label: t })),
-                  ]}
-                />
-              </DesignTicketFilterField>
-              <DesignTicketFilterField label="Priority" compact>
-                <DesignTicketSelect
-                  compact
-                  value={priorityFilter}
-                  onChange={setPriorityFilter}
-                  options={[
-                    { value: "all", label: "All priorities" },
-                    ...SUPPORT_PRIORITIES.map((p) => ({ value: p, label: p })),
-                  ]}
-                />
-              </DesignTicketFilterField>
-            </DesignTicketFilterBar>
-          </div>
-
           <div ref={tableRef} className="min-w-0">
             {erpTickets.length === 0 ? (
               <div className="px-3 sm:px-4 lg:px-5">
@@ -445,6 +554,9 @@ function ErpSupportDeskPage() {
                   hideSearch
                   density="compact"
                   pageSize={25}
+                  getRowClassName={(t) =>
+                    isSupportTicketFromTracking(t) ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined
+                  }
                   onRowClick={(t) =>
                     void navigate({ to: "/support/$ticketId", params: { ticketId: t.id } })
                   }
@@ -467,7 +579,16 @@ function ErpSupportDeskPage() {
                       key: "id",
                       header: "Ticket ID",
                       sortable: true,
-                      render: (t) => <span className="text-xs font-semibold text-primary">{t.id}</span>,
+                      render: (t) => (
+                        <div>
+                          <span className="text-xs font-semibold text-primary">{t.id}</span>
+                          {isSupportTicketFromTracking(t) ? (
+                            <div className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              From Tracking
+                            </div>
+                          ) : null}
+                        </div>
+                      ),
                     },
                     {
                       key: "title",
@@ -644,9 +765,20 @@ function ErpSupportDeskPage() {
                         key={t.id}
                         to="/support/$ticketId"
                         params={{ ticketId: t.id }}
-                        className="block rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]"
+                        className={cn(
+                          "block rounded-lg border border-border/70 bg-background p-2.5 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]",
+                          isSupportTicketFromTracking(t) &&
+                            "border-amber-400/70 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10",
+                        )}
                       >
-                        <div className="text-[10px] font-semibold text-primary">{t.id}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[10px] font-semibold text-primary">{t.id}</div>
+                          {isSupportTicketFromTracking(t) ? (
+                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              Tracking
+                            </span>
+                          ) : null}
+                        </div>
                         <div className="mt-0.5 text-xs font-medium leading-snug">{t.title}</div>
                         <div className="mt-1 truncate text-[10px] text-muted-foreground">{t.companyLabel}</div>
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">

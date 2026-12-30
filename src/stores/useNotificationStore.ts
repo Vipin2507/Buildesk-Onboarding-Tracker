@@ -6,7 +6,7 @@ import {
   markNotificationRead as apiMarkRead,
   markAllNotificationsRead as apiMarkAll,
 } from "@/lib/api";
-import { isAdminRoleKey } from "@/lib/permissions";
+import { isNotificationAdmin } from "@/lib/product-scope";
 import { serverSync } from "@/lib/sync";
 import { useAuthStore } from "./useAuthStore";
 import { useCrmSettingsStore } from "./useCrmSettingsStore";
@@ -107,7 +107,7 @@ export const useNotificationStore = createStore<NotificationState>((set, get) =>
           const withoutOptimistic = s.notifications.filter((n) => n.id !== notification.id);
           // Only keep the server row if it belongs to the current user (or admin dedupe pick).
           const me = useAuthStore.getState().user?.id;
-          if (created.userId && me && created.userId !== me && !isAdminRoleKey(useAuthStore.getState().user?.role)) {
+          if (created.userId && me && created.userId !== me && !isNotificationAdmin(useAuthStore.getState().user)) {
             return { notifications: withoutOptimistic };
           }
           if (withoutOptimistic.some((n) => n.id === created.id)) {

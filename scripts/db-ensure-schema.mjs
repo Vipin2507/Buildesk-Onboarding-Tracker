@@ -381,6 +381,21 @@ for (const col of EXTRA_COLUMNS) {
   sqlite.exec(sql);
 }
 
+if (
+  tableExists("users") &&
+  existingColumns("users").has("tech_desk") &&
+  existingColumns("users").has("tech_admin")
+) {
+  sqlite.exec(`
+    UPDATE users
+    SET role = CASE WHEN tech_admin = 1 THEN 'Tech Admin' ELSE 'Viewer' END,
+        updated_at = datetime('now')
+    WHERE tech_desk = 1
+      AND IFNULL(platform_owner, 0) = 0
+      AND lower(trim(role)) = 'admin'
+  `);
+}
+
 if (tableExists("tickets") && existingColumns("tickets").has("assigned_user_ids_json")) {
   sqlite.exec(`
     UPDATE tickets

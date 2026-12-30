@@ -45,6 +45,10 @@ import { filterErpDesignTickets } from "@/lib/crm-tickets";
 import { resolveAssigneeLabel, resolveAssigneeName } from "@/lib/managers";
 import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
 import { ticketsSearchSchema } from "@/lib/ticket-tracking";
+import {
+  linkedDesignTicketIds,
+  SUPPORT_DESK_ROW_HIGHLIGHT,
+} from "@/lib/ticket-support-link";
 import { cn, formatDate } from "@/lib/utils";
 import { isDesignTicketActive } from "@/stores/design-ticket-selectors";
 import {
@@ -53,6 +57,7 @@ import {
   useCrmAccountStore,
   useCurrentUser,
   useEmployeeStore,
+  useTicketStore,
   useUserStore,
 } from "@/stores";
 import { useDesignTicketStore } from "@/stores/useDesignTicketStore";
@@ -72,6 +77,7 @@ const TICKET_LIST_FILTER_DEFAULTS = {
   support1Filter: "all",
   support2Filter: "all",
   salesFilter: "all",
+  supportDeskFilter: "all",
   query: "",
 };
 
@@ -147,6 +153,7 @@ function ErpTicketTrackingPage() {
   const crmAccounts = useCrmAccountStore((s) => s.accounts);
   const users = useUserStore((s) => s.users);
   const employees = useEmployeeStore((s) => s.employees);
+  const supportTickets = useTicketStore((s) => s.tickets);
   const erpTickets = useMemo(
     () => filterErpDesignTickets(allTickets),
     [allTickets, companies, portalAccess, crmAccounts],
@@ -184,6 +191,7 @@ function ErpTicketTrackingPage() {
     support1Filter,
     support2Filter,
     salesFilter,
+    supportDeskFilter,
     query,
   } = listFilters;
   const kpiFilter = normalizeKpiFilter(kpiFilterRaw);
@@ -220,6 +228,10 @@ function ErpTicketTrackingPage() {
     (value: string) => setListFilters({ salesFilter: value }),
     [setListFilters],
   );
+  const setSupportDeskFilter = useCallback(
+    (value: string) => setListFilters({ supportDeskFilter: value }),
+    [setListFilters],
+  );
   const setQuery = useCallback((value: string) => setListFilters({ query: value }), [setListFilters]);
 
   useEffect(() => {
@@ -249,6 +261,11 @@ function ErpTicketTrackingPage() {
       };
     });
   }, [erpTickets, companyById, users, employees]);
+
+  const supportDeskIds = useMemo(
+    () => linkedDesignTicketIds(erpTickets, supportTickets),
+    [erpTickets, supportTickets],
+  );
 
   const support1Options = useMemo(
     () => uniqueSortedNames(ticketRows.map((row) => row.supportManager1)),
@@ -304,6 +321,9 @@ function ErpTicketTrackingPage() {
       }
       if (support2Filter !== "all" && ticket.supportManager2 !== support2Filter) return false;
       if (salesFilter !== "all" && ticket.salesManagerName !== salesFilter) return false;
+      const onSupportDesk = supportDeskIds.has(ticket.id);
+      if (supportDeskFilter === "added" && !onSupportDesk) return false;
+      if (supportDeskFilter === "not-added" && onSupportDesk) return false;
       if (!q) return true;
       return (
         ticket.subject.toLowerCase().includes(q) ||
@@ -328,6 +348,8 @@ function ErpTicketTrackingPage() {
     support1Filter,
     support2Filter,
     salesFilter,
+    supportDeskFilter,
+    supportDeskIds,
     query,
   ]);
 
@@ -345,6 +367,7 @@ function ErpTicketTrackingPage() {
     support1Filter !== "all",
     support2Filter !== "all",
     salesFilter !== "all",
+    supportDeskFilter !== "all",
     Boolean(query),
   ].filter(Boolean).length;
 
@@ -604,6 +627,18 @@ function ErpTicketTrackingPage() {
                   ]}
                 />
               </DesignTicketFilterField>
+              <DesignTicketFilterField label="Support Desk" compact>
+                <DesignTicketSelect
+                  compact
+                  value={supportDeskFilter}
+                  onChange={setSupportDeskFilter}
+                  options={[
+                    { value: "all", label: "All tickets" },
+                    { value: "added", label: "Added to Support Desk" },
+                    { value: "not-added", label: "Not on Support Desk" },
+                  ]}
+                />
+              </DesignTicketFilterField>
             </DesignTicketFilterBar>
           </div>
 
@@ -641,7 +676,10 @@ function ErpTicketTrackingPage() {
                   density="compact"
                   pageSize={25}
                   getRowClassName={(ticket) =>
-                    previewId === ticket.id ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/20" : undefined
+                    cn(
+                      supportDeskIds.has(ticket.id) ? SUPPORT_DESK_ROW_HIGHLIGHT : undefined,
+                      previewId === ticket.id ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/20" : undefined,
+                    )
                   }
                   onRowClick={(ticket) => setPreviewId(ticket.id)}
                   actions={(ticket) => (
@@ -676,16 +714,23 @@ function ErpTicketTrackingPage() {
                       header: "Ticket ID",
                       sortable: true,
                       render: (ticket) => (
-                        <button
-                          type="button"
-                          className="text-xs font-semibold text-primary hover:underline"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPreviewId(ticket.id);
-                          }}
-                        >
-                          {ticket.ticketNumber}
-                        </button>
+                        <div>
+                          <button
+                            type="button"
+                            className="text-xs font-semibold text-primary hover:underline"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewId(ticket.id);
+                            }}
+                          >
+                            {ticket.ticketNumber}
+                          </button>
+                          {supportDeskIds.has(ticket.id) ? (
+                            <div className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                              Support Desk
+                            </div>
+                          ) : null}
+                        </div>
                       ),
                     },
                     {

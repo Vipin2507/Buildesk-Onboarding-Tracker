@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { crmSalesManagerNamesMatch } from "@/lib/crm-account-access";
 import { resolveCrmQueryMentionUserIds } from "@/lib/crm-query-mentions";
-import { isAdminRoleKey } from "@/lib/permissions";
+import { isNotificationAdmin, isTechDeskUser } from "@/lib/product-scope";
 import { ApiError, newId, nowIso, requireUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import * as t from "@/server/db/schema";
@@ -42,13 +42,15 @@ export function listActiveAdminUserIds(
       role: t.users.role,
       active: t.users.active,
       productScope: t.users.productScope,
+      techDesk: t.users.techDesk,
+      platformOwner: t.users.platformOwner,
     })
     .from(t.users)
     .all()
     .filter(
       (u) =>
         u.active &&
-        isAdminRoleKey(u.role) &&
+        isNotificationAdmin(u) &&
         (!productScope || (u.productScope || "erp") === productScope),
     )
     .map((u) => u.id);
@@ -155,12 +157,15 @@ export function resolveNotificationRecipientIds(
         name: t.users.name,
         active: t.users.active,
         productScope: t.users.productScope,
+        techDesk: t.users.techDesk,
+        platformOwner: t.users.platformOwner,
       })
       .from(t.users)
       .all()
       .filter(
         (u) =>
           u.active &&
+          !isTechDeskUser(u) &&
           (!opts.productScope || (u.productScope || "erp") === opts.productScope),
       );
 
@@ -366,7 +371,7 @@ export const listNotifications = createServerFn({ method: "GET" })
     const db = getDb();
 
     // Admins see the full feed for their product only (ERP and CRM stay isolated).
-    if (isAdminRoleKey(user.role)) {
+    if (isNotificationAdmin(user)) {
       const rows = db
         .select()
         .from(t.notifications)
@@ -443,7 +448,7 @@ export const markNotificationRead = createServerFn({ method: "POST" })
     const row = db.select().from(t.notifications).where(eq(t.notifications.id, data.id)).get();
     if (!row) throw new ApiError(404, "Notification not found");
 
-    const isAdmin = isAdminRoleKey(user.role);
+    const isAdmin = isNotificationAdmin(user);
     if (!isAdmin && row.userId !== user.id) {
       throw new ApiError(404, "Notification not found");
     }
@@ -488,7 +493,7 @@ export const markAllNotificationsRead = createServerFn({ method: "POST" }).handl
     .where(
       and(
         isNull(t.notifications.readAt),
-        isAdminRoleKey(user.role)
+        isNotificationAdmin(user)
           ? or(eq(t.notifications.userId, user.id), isNull(t.notifications.userId))
           : eq(t.notifications.userId, user.id),
       ),

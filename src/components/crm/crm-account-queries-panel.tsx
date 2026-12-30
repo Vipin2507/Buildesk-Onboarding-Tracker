@@ -911,7 +911,7 @@ export function CrmAccountQueriesPanel({
     }
     for (const u of users) {
       if (u.active === false) continue;
-      if (!isAdminRoleKey(u.role)) continue;
+      if (!isAdminRoleKey(u.role) || u.techDesk) continue;
       if (u.productScope && u.productScope !== "crm") continue;
       map.set(u.id, { id: u.id, name: u.name });
     }
