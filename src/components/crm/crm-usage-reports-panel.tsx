@@ -350,6 +350,43 @@ export function CrmUsageReportsPanel({ page }: { page: CrmUsageAccountPage }) {
   );
 
   const activeMetrics = METRICS.filter((m) => enabledMetrics.includes(m.id));
+  const trendSummary = useMemo(() => {
+    const points = chartDays
+      .map((day) => {
+        const values = activeMetrics
+          .map((metric) => day[metric.label])
+          .filter((value): value is number => typeof value === "number");
+        return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+      })
+      .filter((value): value is number => value != null);
+    if (points.length < 2) {
+      return {
+        label: "Normal" as const,
+        detail: "Not enough saved days to read a direction.",
+      };
+    }
+    const mid = Math.floor(points.length / 2);
+    const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const earlier = average(points.slice(0, mid));
+    const later = average(points.slice(mid));
+    const change = (later - earlier) / Math.max(earlier, 1);
+    if (change >= 0.12) {
+      return {
+        label: "Upwards" as const,
+        detail: `Later days are ${Math.round(change * 100)}% higher than earlier days.`,
+      };
+    }
+    if (change <= -0.12) {
+      return {
+        label: "Downwards" as const,
+        detail: `Later days are ${Math.round(Math.abs(change) * 100)}% lower than earlier days.`,
+      };
+    }
+    return {
+      label: "Normal" as const,
+      detail: "Activity is steady across the window.",
+    };
+  }, [activeMetrics, chartDays]);
 
   function toggleMetric(id: MetricId) {
     setEnabledMetrics((prev) => {
@@ -620,9 +657,21 @@ export function CrmUsageReportsPanel({ page }: { page: CrmUsageAccountPage }) {
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.85fr)]">
         <ReportCard
           title="Activity trend"
-          subtitle="Toggle metrics above · gaps mean unsaved or failed days"
+          subtitle={trendSummary.detail}
           icon={Activity}
           delay={0.08}
+          action={
+            <span
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                trendSummary.label === "Upwards" && "bg-success/15 text-success",
+                trendSummary.label === "Downwards" && "bg-destructive/15 text-destructive",
+                trendSummary.label === "Normal" && "bg-muted text-muted-foreground",
+              )}
+            >
+              {trendSummary.label}
+            </span>
+          }
         >
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">

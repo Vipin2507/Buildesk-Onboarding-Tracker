@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Download, Info, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { Download, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -145,9 +145,6 @@ function rangeFor(days: number) {
   return { from: isoDate(start), to: isoDate(end) };
 }
 
-const SYNC_NOTE =
-  "Onboarding, Live, and Active accounts. Saved daily reports open immediately. Every night at 12:10am IST, yesterday is fetched again and replaces the stored day. Lead receipt alone is not CRM use.";
-
 const KPI_TONE: Record<CardId, string> = {
   all: "tone-brand",
   using: "tone-ok",
@@ -157,15 +154,6 @@ const KPI_TONE: Record<CardId, string> = {
   error: "tone-risk",
   disconnected: "tone-muted",
 };
-
-function parseSyncCounts(message: string) {
-  const updated = message.match(/(\d+)\s+updated/i)?.[1];
-  const failed = message.match(/(\d+)\s+failed/i)?.[1];
-  return {
-    updated: updated ? Number(updated) : null,
-    failed: failed ? Number(failed) : null,
-  };
-}
 
 function shareOf(value: number, total: number) {
   if (total <= 0) return "0%";
@@ -456,10 +444,6 @@ function CrmUsagePage() {
     { id: "disconnected", label: "Not connected", value: counts.disconnected },
   ];
 
-  const sync = board?.sync ?? null;
-  const syncCounts = parseSyncCounts(sync?.message ?? "");
-  const syncDot = sync?.status === "error" ? "is-bad" : sync?.status === "running" ? "is-run" : sync?.status === "done" ? "" : "is-idle";
-
   const sortedRows = useMemo(() => {
     if (tableSort) {
       const sign = tableSort.dir === "asc" ? 1 : -1;
@@ -580,35 +564,6 @@ function CrmUsagePage() {
       <header className="usage-head">
         <div className="usage-head-title">
           <h1>Usage</h1>
-          <div className="usage-sync">
-            <span className={cn("usage-live", syncDot)} />
-            <b>{sync?.lastDay ? `Synced ${sync.lastDay}` : sync?.status === "running" ? "Syncing" : "Nightly sync"}</b>
-            {syncCounts.updated != null ? <span className="tabular-nums">{syncCounts.updated} saved</span> : null}
-            {syncCounts.failed != null && syncCounts.failed > 0 ? (
-              <span
-                className="usage-fail"
-                title={
-                  sync?.lastDay
-                    ? `${syncCounts.failed} accounts were not saved for ${sync.lastDay}. Fill missing days retries them.`
-                    : `${syncCounts.failed} accounts were not saved.`
-                }
-              >
-                {syncCounts.failed} not saved
-              </span>
-            ) : null}
-            <span className="usage-tip">
-              <button type="button" aria-label="How nightly usage sync works">
-                <Info className="h-3 w-3" />
-              </button>
-              <span role="tooltip" className="usage-tip-panel">
-                {syncCounts.failed != null && syncCounts.failed > 0
-                  ? `${syncCounts.failed} not saved means the nightly job could not store ${sync?.lastDay ?? "that day"} for those accounts. A failed fetch keeps the last good day when one already exists. `
-                  : ""}
-                {SYNC_NOTE}
-                {sync?.message ? ` ${sync.message}` : ""}
-              </span>
-            </span>
-          </div>
         </div>
         <div className="usage-head-actions">
           <button type="button" className="usage-export" onClick={() => setExportOpen(true)} disabled={loading}>
