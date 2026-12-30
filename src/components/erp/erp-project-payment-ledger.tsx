@@ -311,6 +311,7 @@ export function ErpProjectPaymentLedger({
                     <div>
                       <span>
                         Due {formatDate(row.dueDate)} · {formatInr(row.amount)}
+                        {row.allocationGroupId ? " · Company split" : ""}
                       </span>
                     </div>
                   </div>
@@ -362,6 +363,7 @@ export function ErpProjectPaymentLedger({
                         {formatDate(tx.paidDate)}
                         {tx.method ? ` · ${tx.method}` : ""}
                         {tx.createdBy ? ` · ${tx.createdBy}` : ""}
+                        {tx.allocationGroupId ? " · Company split" : ""}
                       </span>
                     </div>
                     {tx.note ? <div className="truncate"><span>{tx.note}</span></div> : null}

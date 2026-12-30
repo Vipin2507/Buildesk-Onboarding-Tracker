@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  addCompanySplitInstallmentApi,
   deleteCompanyPayment,
+  deleteCompanyPaymentAllocationApi,
   deleteCompanyPaymentInstallmentApi,
   getCompanyPayments,
   getProjectPayments,
   recordCompanyPayment,
+  recordCompanySplitPaymentApi,
   updateCompanyPayment,
   updateProjectPaymentDeal,
   upsertCompanyPaymentInstallmentApi,
@@ -69,6 +72,54 @@ export function useRecordCompanyPayment(companyId: string) {
       method?: string;
       projectId?: string;
     }) => recordCompanyPayment({ data: { companyId, ...input } }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
+      applySnapshotRollups(companyId, result.snapshot);
+      invalidatePaymentQueries(queryClient, companyId);
+    },
+  });
+}
+
+export function useRecordCompanySplitPayment(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      amount: number;
+      paidDate: string;
+      note?: string;
+      method?: string;
+    }) => recordCompanySplitPaymentApi({ data: { companyId, ...input } }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
+      applySnapshotRollups(companyId, result.snapshot);
+      invalidatePaymentQueries(queryClient, companyId);
+    },
+  });
+}
+
+export function useAddCompanySplitInstallment(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      amount: number;
+      dueDate: string;
+      label?: string;
+      status?: CompanyPaymentInstallmentStatus;
+      notes?: string;
+    }) => addCompanySplitInstallmentApi({ data: { companyId, ...input } }),
+    onSuccess: (result) => {
+      queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
+      applySnapshotRollups(companyId, result.snapshot);
+      invalidatePaymentQueries(queryClient, companyId);
+    },
+  });
+}
+
+export function useDeleteCompanyPaymentAllocation(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (allocationGroupId: string) =>
+      deleteCompanyPaymentAllocationApi({ data: { companyId, allocationGroupId } }),
     onSuccess: (result) => {
       queryClient.setQueryData(companyPaymentsKeys.detail(companyId), result.snapshot);
       applySnapshotRollups(companyId, result.snapshot);

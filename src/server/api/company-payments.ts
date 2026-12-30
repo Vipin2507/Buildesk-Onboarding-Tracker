@@ -11,6 +11,9 @@ import {
   getProjectPaymentsSnapshot,
   listErpCompanyPaymentSummaries,
   recordCompanyPaymentTransaction,
+  recordCompanySplitPayment,
+  addCompanySplitInstallment,
+  deleteCompanyPaymentAllocation,
   updateCompanyPaymentTransaction,
   applyErpPaymentsSheetBatch,
   updateProjectDealSize,
@@ -126,6 +129,88 @@ export const recordCompanyPayment = createServerFn({ method: "POST" })
       transaction: tx,
       snapshot: getCompanyPaymentsSnapshot(data.companyId),
       projectSnapshot: data.projectId ? getProjectPaymentsSnapshot(data.projectId) : undefined,
+    };
+  });
+
+export const recordCompanySplitPaymentApi = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        companyId: z.string().min(1),
+        amount: z.number().positive(),
+        paidDate: z.string().min(1),
+        note: z.string().max(2000).optional(),
+        method: z.string().max(80).optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePermission("manageCompanies");
+    const result = recordCompanySplitPayment({
+      ...data,
+      createdBy: user.name,
+    });
+    logActivity({
+      who: user.name,
+      what: `Recorded ERP company payment of ₹${data.amount.toLocaleString("en-IN")} split across projects`,
+      kind: "success",
+      companyId: data.companyId,
+    });
+    return {
+      ...result,
+      snapshot: getCompanyPaymentsSnapshot(data.companyId),
+    };
+  });
+
+export const addCompanySplitInstallmentApi = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        companyId: z.string().min(1),
+        amount: z.number().positive(),
+        dueDate: z.string().min(1),
+        label: z.string().max(120).optional(),
+        status: installmentStatusSchema.optional(),
+        notes: z.string().max(2000).optional(),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePermission("manageCompanies");
+    const result = addCompanySplitInstallment(data);
+    logActivity({
+      who: user.name,
+      what: `Added ERP company installment of ₹${data.amount.toLocaleString("en-IN")} split across projects`,
+      kind: "info",
+      companyId: data.companyId,
+    });
+    return {
+      ...result,
+      snapshot: getCompanyPaymentsSnapshot(data.companyId),
+    };
+  });
+
+export const deleteCompanyPaymentAllocationApi = createServerFn({ method: "POST" })
+  .inputValidator((data: unknown) =>
+    z
+      .object({
+        companyId: z.string().min(1),
+        allocationGroupId: z.string().min(1),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const user = requirePermission("manageCompanies");
+    const result = deleteCompanyPaymentAllocation(data.companyId, data.allocationGroupId);
+    logActivity({
+      who: user.name,
+      what: `Deleted ERP company payment split ${data.allocationGroupId}`,
+      kind: "warning",
+      companyId: data.companyId,
+    });
+    return {
+      ...result,
+      snapshot: getCompanyPaymentsSnapshot(data.companyId),
     };
   });
 

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 
+import { splitCompanyAmountAcrossProjects } from "@/lib/erp-company-payment-split";
 import {
   combineErpPaymentsSheetRows,
   ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE,
@@ -38,6 +39,7 @@ function mapTransaction(row: typeof t.companyPaymentTransactions.$inferSelect): 
     id: row.id,
     companyId: row.companyId,
     projectId: row.projectId ?? undefined,
+    allocationGroupId: row.allocationGroupId ?? undefined,
     amount: row.amount,
     paidDate: row.paidDate,
     note: row.note ?? undefined,
@@ -53,6 +55,7 @@ function mapInstallment(row: typeof t.companyPaymentInstallments.$inferSelect): 
     id: row.id,
     companyId: row.companyId,
     projectId: row.projectId ?? undefined,
+    allocationGroupId: row.allocationGroupId ?? undefined,
     sequence: row.sequence,
     label: row.label ?? undefined,
     amount: row.amount,
@@ -708,6 +711,193 @@ export function recordCompanyPaymentTransaction(input: {
     .get();
   if (!row) throw new ApiError(500, "Failed to record payment");
   return mapTransaction(row);
+}
+
+function companyProjectSplitTargets(companyId: string) {
+  const company = requireCompany(companyId);
+  const projects = companyProjects(companyId);
+  return projects.map((project) => ({
+    projectId: project.id,
+    projectName: project.name,
+    dealSize: projectDealSize(project, company, projects.length),
+  }));
+}
+
+/** Record one company payment and write a share onto each project ledger. */
+export function recordCompanySplitPayment(input: {
+  companyId: string;
+  amount: number;
+  paidDate: string;
+  note?: string;
+  method?: string;
+  createdBy?: string;
+}): { allocationGroupId: string; transactions: CompanyPaymentTransaction[] } {
+  requireCompany(input.companyId);
+  const targets = companyProjectSplitTargets(input.companyId);
+  if (targets.length === 0) {
+    const tx = recordCompanyPaymentTransaction(input);
+    return { allocationGroupId: tx.id, transactions: [tx] };
+  }
+
+  const shares = splitCompanyAmountAcrossProjects(input.amount, targets).filter((share) => share.amount > 0);
+  if (shares.length === 0) throw new ApiError(400, "Could not divide this payment across projects");
+
+  const db = getDb();
+  const now = nowIso();
+  const allocationGroupId = newId();
+  const paidDate = input.paidDate.slice(0, 10);
+  const note = input.note?.trim() || null;
+  const method = input.method?.trim() || null;
+
+  for (const share of shares) {
+    db.insert(t.companyPaymentTransactions)
+      .values({
+        id: newId(),
+        companyId: input.companyId,
+        projectId: share.projectId,
+        allocationGroupId,
+        amount: share.amount,
+        paidDate,
+        note,
+        method,
+        createdBy: input.createdBy ?? null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  }
+
+  syncCompanyPaymentRollups(input.companyId);
+  const transactions = db
+    .select()
+    .from(t.companyPaymentTransactions)
+    .where(eq(t.companyPaymentTransactions.allocationGroupId, allocationGroupId))
+    .all()
+    .map(mapTransaction);
+  return { allocationGroupId, transactions };
+}
+
+/** Add one company installment and write a share onto each project schedule. */
+export function addCompanySplitInstallment(input: {
+  companyId: string;
+  amount: number;
+  dueDate: string;
+  label?: string;
+  status?: CompanyPaymentInstallmentStatus;
+  notes?: string;
+}): { allocationGroupId: string; installments: CompanyPaymentInstallment[] } {
+  requireCompany(input.companyId);
+  const targets = companyProjectSplitTargets(input.companyId);
+  if (targets.length === 0) {
+    const installment = upsertCompanyPaymentInstallment(input);
+    return { allocationGroupId: installment.id, installments: [installment] };
+  }
+
+  const shares = splitCompanyAmountAcrossProjects(input.amount, targets).filter((share) => share.amount > 0);
+  if (shares.length === 0) throw new ApiError(400, "Could not divide this installment across projects");
+
+  const db = getDb();
+  const now = nowIso();
+  const allocationGroupId = newId();
+  const dueDate = input.dueDate.slice(0, 10);
+  const status = input.status ?? "pending";
+  const notes = input.notes?.trim() || null;
+
+  for (const share of shares) {
+    const scoped = db
+      .select()
+      .from(t.companyPaymentInstallments)
+      .where(eq(t.companyPaymentInstallments.companyId, input.companyId))
+      .all()
+      .filter((row) => row.projectId === share.projectId);
+    const maxSeq = scoped.reduce((max, row) => Math.max(max, row.sequence), 0);
+    const sequence = maxSeq + 1;
+    db.insert(t.companyPaymentInstallments)
+      .values({
+        id: newId(),
+        companyId: input.companyId,
+        projectId: share.projectId,
+        allocationGroupId,
+        sequence,
+        label: input.label?.trim() || `Installment ${sequence}`,
+        amount: share.amount,
+        dueDate,
+        status,
+        notes,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  }
+
+  const remaining = db
+    .select()
+    .from(t.companyPaymentInstallments)
+    .where(eq(t.companyPaymentInstallments.companyId, input.companyId))
+    .all();
+  db.update(t.companies)
+    .set({
+      installmentCount: remaining.length,
+      updatedAt: now,
+    })
+    .where(eq(t.companies.id, input.companyId))
+    .run();
+
+  const installments = db
+    .select()
+    .from(t.companyPaymentInstallments)
+    .where(eq(t.companyPaymentInstallments.allocationGroupId, allocationGroupId))
+    .all()
+    .map(mapInstallment);
+  return { allocationGroupId, installments };
+}
+
+export function deleteCompanyPaymentAllocation(companyId: string, allocationGroupId: string) {
+  requireCompany(companyId);
+  const db = getDb();
+  const txs = db
+    .select()
+    .from(t.companyPaymentTransactions)
+    .where(
+      and(
+        eq(t.companyPaymentTransactions.companyId, companyId),
+        eq(t.companyPaymentTransactions.allocationGroupId, allocationGroupId),
+      ),
+    )
+    .all();
+  const installments = db
+    .select()
+    .from(t.companyPaymentInstallments)
+    .where(
+      and(
+        eq(t.companyPaymentInstallments.companyId, companyId),
+        eq(t.companyPaymentInstallments.allocationGroupId, allocationGroupId),
+      ),
+    )
+    .all();
+  if (txs.length === 0 && installments.length === 0) {
+    throw new ApiError(404, "Company payment split not found");
+  }
+  for (const row of txs) {
+    db.delete(t.companyPaymentTransactions).where(eq(t.companyPaymentTransactions.id, row.id)).run();
+  }
+  for (const row of installments) {
+    db.delete(t.companyPaymentInstallments).where(eq(t.companyPaymentInstallments.id, row.id)).run();
+  }
+  const remaining = db
+    .select()
+    .from(t.companyPaymentInstallments)
+    .where(eq(t.companyPaymentInstallments.companyId, companyId))
+    .all();
+  db.update(t.companies)
+    .set({
+      installmentCount: remaining.length,
+      updatedAt: nowIso(),
+    })
+    .where(eq(t.companies.id, companyId))
+    .run();
+  syncCompanyPaymentRollups(companyId);
+  return { ok: true as const, companyId };
 }
 
 export function updateCompanyPaymentTransaction(input: {

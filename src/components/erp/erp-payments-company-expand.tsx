@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import { Fragment, useState } from "react";
 
+import { ErpCompanyPaymentSplitPanel } from "@/components/erp/erp-company-payment-split-panel";
 import { ErpProjectPaymentLedger } from "@/components/erp/erp-project-payment-ledger";
 import {
   ErpPayAmount,
@@ -215,6 +216,7 @@ export function ErpPaymentsCompanyExpand({ row }: { row: ErpCompanyPaymentListIt
         <ErpProjectPaymentLedger companyId={row.companyId} title={`${row.companyName} ledger`} compact />
       ) : (
         <>
+          <ErpCompanyPaymentSplitPanel companyId={row.companyId} compact />
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full table-fixed">
               <tbody>

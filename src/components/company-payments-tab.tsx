@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
+import { ErpCompanyPaymentSplitPanel } from "@/components/erp/erp-company-payment-split-panel";
 import { ErpProjectPaymentLedger } from "@/components/erp/erp-project-payment-ledger";
 import { EmptyState } from "@/components/empty-state";
 import { Pill } from "@/components/status-pill";
@@ -47,13 +48,16 @@ export function CompanyPaymentsTab({ companyId }: { companyId: string }) {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Company totals roll up from each project. Open a project to edit that project’s payments.
+        Record a payment on a project, or record one company payment and divide it across projects.
       </p>
 
       {data.projects.length === 0 ? (
         <ErpProjectPaymentLedger companyId={companyId} title={`${data.companyName} ledger`} />
       ) : (
         <div className="space-y-3">
+          <section className="overflow-hidden rounded-xl border border-border/80 bg-card">
+            <ErpCompanyPaymentSplitPanel companyId={companyId} />
+          </section>
           {data.projects.map((project) => (
             <section key={project.projectId} className="overflow-hidden rounded-xl border border-border/80 bg-card">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">

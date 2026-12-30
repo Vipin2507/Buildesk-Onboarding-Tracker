@@ -31,6 +31,7 @@ export type CompanyPaymentTransaction = Timestamps & {
   id: string;
   companyId: string;
   projectId?: string;
+  allocationGroupId?: string;
   amount: number;
   paidDate: string;
   note?: string;
@@ -42,6 +43,7 @@ export type CompanyPaymentInstallment = Timestamps & {
   id: string;
   companyId: string;
   projectId?: string;
+  allocationGroupId?: string;
   sequence: number;
   label?: string;
   amount: number;

@@ -141,6 +141,7 @@ export const companyPaymentTransactions = sqliteTable(
       .notNull()
       .references(() => companies.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    allocationGroupId: text("allocation_group_id"),
     amount: real("amount").notNull(),
     paidDate: text("paid_date").notNull(),
     note: text("note"),
@@ -152,6 +153,7 @@ export const companyPaymentTransactions = sqliteTable(
     index("company_payment_tx_company_idx").on(t.companyId),
     index("company_payment_tx_project_idx").on(t.projectId),
     index("company_payment_tx_paid_date_idx").on(t.paidDate),
+    index("company_payment_tx_allocation_idx").on(t.allocationGroupId),
   ],
 );
 
@@ -164,6 +166,7 @@ export const companyPaymentInstallments = sqliteTable(
       .notNull()
       .references(() => companies.id, { onDelete: "cascade" }),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    allocationGroupId: text("allocation_group_id"),
     sequence: integer("sequence").notNull().default(1),
     label: text("label"),
     amount: real("amount").notNull(),
@@ -176,6 +179,7 @@ export const companyPaymentInstallments = sqliteTable(
     index("company_payment_inst_company_idx").on(t.companyId),
     index("company_payment_inst_project_idx").on(t.projectId),
     index("company_payment_inst_due_idx").on(t.dueDate),
+    index("company_payment_inst_allocation_idx").on(t.allocationGroupId),
   ],
 );
 
