@@ -33,10 +33,16 @@ export function mapTicket(row: Record<string, unknown>): Ticket {
     sourceDesignTicketId: (row.sourceDesignTicketId as string | null | undefined) || undefined,
     assignedUserId: ticketSupportAssigneeIds({
       assignedUserId: (row.assignedUserId as string | null | undefined) || undefined,
+      assignedUserIds: Array.isArray(row.assignedUserIds)
+        ? (row.assignedUserIds as string[])
+        : undefined,
       assignedUserIdsJson: (row.assignedUserIdsJson as string | null | undefined) || undefined,
     })[0],
     assignedUserIds: ticketSupportAssigneeIds({
       assignedUserId: (row.assignedUserId as string | null | undefined) || undefined,
+      assignedUserIds: Array.isArray(row.assignedUserIds)
+        ? (row.assignedUserIds as string[])
+        : undefined,
       assignedUserIdsJson: (row.assignedUserIdsJson as string | null | undefined) || undefined,
     }),
     actionTaken: String(row.actionTaken ?? ""),

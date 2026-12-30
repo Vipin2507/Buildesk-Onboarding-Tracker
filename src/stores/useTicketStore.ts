@@ -1,6 +1,7 @@
 import type { Ticket, TicketActivity, TicketStatus } from "@/types";
 import { nowIso } from "@/types";
 import { isCrmTicket } from "@/lib/crm-tickets";
+import { mergeRemoteTicketsByUpdatedAt } from "@/lib/ticket-live-sync";
 import { primaryAssigneeId, ticketSupportAssigneeIds } from "@/lib/ticket-assignees";
 import {
   isTicketLinkSyncing,
@@ -87,6 +88,7 @@ function dispatchTicketAutomation(
 type TicketState = {
   tickets: Ticket[];
   activities: TicketActivity[];
+  hydrateTickets: (tickets: Ticket[]) => void;
   setActivities: (activities: TicketActivity[]) => void;
   addTicket: (
     data: Omit<
@@ -124,6 +126,8 @@ type TicketState = {
 export const useTicketStore = createStore<TicketState>((set, get) => ({
   tickets: [],
   activities: [],
+  hydrateTickets: (tickets) =>
+    set((s) => ({ tickets: mergeRemoteTicketsByUpdatedAt(s.tickets, tickets) })),
   setActivities: (activities) => set({ activities }),
 
   addTicket: (data) => {

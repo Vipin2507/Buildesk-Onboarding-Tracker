@@ -40,6 +40,18 @@ export function isSupportTicketFromTracking(
   return Boolean(ticket.sourceDesignTicketId?.trim());
 }
 
+export function supportTicketForDesignTicket(
+  design: Pick<DesignTicket, "id" | "supportTicketId">,
+  supportTickets: Ticket[],
+): Ticket | undefined {
+  const linkedId = design.supportTicketId?.trim();
+  if (linkedId) {
+    const linked = supportTickets.find((ticket) => ticket.id === linkedId);
+    if (linked) return linked;
+  }
+  return supportTickets.find((ticket) => ticket.sourceDesignTicketId === design.id);
+}
+
 export function supportTicketExecutiveIds(ticket: {
   assignedUserId?: string | null;
   assignedUserIds?: string[] | null;

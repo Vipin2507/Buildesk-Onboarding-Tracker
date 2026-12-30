@@ -19,6 +19,7 @@ import {
   updateDesignTicketStatus,
 } from "@/lib/api";
 import { CRM_TICKET_PROJECT_ID } from "@/lib/crm-tickets";
+import { mergeRemoteTicketsByUpdatedAt } from "@/lib/ticket-live-sync";
 import { designTicketAssigneeIds, primaryAssigneeId } from "@/lib/ticket-assignees";
 import {
   designCategoryToSupportType,
@@ -173,13 +174,14 @@ export const useDesignTicketStore = createStore<DesignTicketState>((set, get) =>
     highlightIds: [],
 
     hydrateTickets: (tickets) => {
-      set({ tickets });
+      set((s) => ({ tickets: mergeRemoteTicketsByUpdatedAt(s.tickets, tickets) }));
     },
 
     hydrateCompanyTickets: (companyId, tickets) => {
       set((s) => {
         const others = s.tickets.filter((t) => t.companyId !== companyId);
-        return { tickets: [...others, ...tickets] };
+        const current = s.tickets.filter((t) => t.companyId === companyId);
+        return { tickets: [...others, ...mergeRemoteTicketsByUpdatedAt(current, tickets)] };
       });
     },
 

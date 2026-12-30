@@ -8,7 +8,7 @@ import { useCompanyPortalStore } from "@/stores/useCompanyPortalStore";
 import { useDesignTicketStore } from "@/stores/useDesignTicketStore";
 import { useNotificationStore } from "@/stores/useNotificationStore";
 
-const POLL_MS = 15_000;
+const POLL_MS = 3_000;
 
 /** Keeps portal slugs, client tickets, and in-app notifications in sync for admins. */
 export function DesignTicketBootstrap() {
@@ -19,8 +19,11 @@ export function DesignTicketBootstrap() {
 
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
 
     async function sync() {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const [tickets, notifications] = await Promise.all([
           listDesignTickets({ data: {} }),
@@ -31,14 +34,24 @@ export function DesignTicketBootstrap() {
         hydrateNotifications(notifications);
       } catch (e) {
         console.warn("[design tickets bootstrap]", e);
+      } finally {
+        inFlight = false;
       }
+    }
+
+    function syncWhenVisible() {
+      if (document.visibilityState === "visible") void sync();
     }
 
     void sync();
     const timer = window.setInterval(() => void sync(), POLL_MS);
+    window.addEventListener("focus", syncWhenVisible);
+    document.addEventListener("visibilitychange", syncWhenVisible);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", syncWhenVisible);
+      document.removeEventListener("visibilitychange", syncWhenVisible);
     };
   }, [hydrateTickets, hydrateNotifications]);
 

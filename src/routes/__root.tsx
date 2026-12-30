@@ -25,6 +25,7 @@ import { AuthGate } from "@/components/auth-gate";
 import { NavigationLoadingOverlay } from "@/components/navigation-loading-overlay";
 import { ServerDataBootstrap } from "@/components/server-data-bootstrap";
 import { DesignTicketBootstrap } from "@/components/design-ticket-bootstrap";
+import { SupportTicketBootstrap } from "@/components/support-ticket-bootstrap";
 import { ChatBootstrap } from "@/components/chat/chat-bootstrap";
 import { ChatNotificationListener } from "@/components/chat/chat-notification-listener";
 import { ThemeProvider, useTheme } from "@/components/theme-provider";
@@ -177,12 +178,14 @@ function RootComponent() {
                     <NavigationLoadingOverlay />
                     {isAdminApp ? (
                       <div className="h-dvh overflow-hidden">
+                        <SupportTicketBootstrap />
                         <MobileWorkbenchNote pathname={pathname} />
                         <Outlet />
                       </div>
                     ) : (
                       <>
                         <DesignTicketBootstrap />
+                        <SupportTicketBootstrap />
                         <ChatBootstrap />
                         <ChatNotificationListener />
                         <div className="flex min-h-screen w-full bg-background text-foreground">

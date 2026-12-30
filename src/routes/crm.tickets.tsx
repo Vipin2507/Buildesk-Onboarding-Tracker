@@ -46,10 +46,16 @@ import {
 } from "@/lib/crm-account-access";
 import { filterCrmDesignTickets } from "@/lib/crm-tickets";
 import { resolveAssigneeLabel, resolveAssigneeName } from "@/lib/managers";
-import { designTicketAssigneeIds, formatAssigneeNames } from "@/lib/ticket-assignees";
+import { isTechDeskAssignee } from "@/lib/product-scope";
+import {
+  designTicketAssigneeIds,
+  formatAssigneeNames,
+  ticketSupportAssigneeIds,
+} from "@/lib/ticket-assignees";
 import {
   linkedDesignTicketIds,
   SUPPORT_DESK_ROW_HIGHLIGHT,
+  supportTicketForDesignTicket,
 } from "@/lib/ticket-support-link";
 import { cn, formatDate } from "@/lib/utils";
 import { isDesignTicketActive } from "@/stores/design-ticket-selectors";
@@ -79,6 +85,7 @@ const TICKET_LIST_FILTER_DEFAULTS = {
   support2Filter: "all",
   salesFilter: "all",
   supportDeskFilter: "all",
+  techExecutiveFilter: "all",
   query: "",
 };
 
@@ -91,6 +98,9 @@ type TicketListRow = DesignTicket & {
   assigneeName: string;
   daysOpen: number;
   categoryLabel: string;
+  supportDeskId: string;
+  supportExecutiveIds: string[];
+  supportExecutiveName: string;
 };
 
 function uniqueSortedNames(values: string[]) {
@@ -186,6 +196,7 @@ function CrmTicketTrackingPage() {
     support2Filter,
     salesFilter,
     supportDeskFilter,
+    techExecutiveFilter,
     query,
   } = listFilters;
   const kpiFilter = normalizeKpiFilter(kpiFilterRaw);
@@ -226,6 +237,10 @@ function CrmTicketTrackingPage() {
     (value: string) => setListFilters({ supportDeskFilter: value }),
     [setListFilters],
   );
+  const setTechExecutiveFilter = useCallback(
+    (value: string) => setListFilters({ techExecutiveFilter: value }),
+    [setListFilters],
+  );
   const setQuery = useCallback(
     (value: string) => setListFilters({ query: value }),
     [setListFilters],
@@ -240,6 +255,8 @@ function CrmTicketTrackingPage() {
     const now = new Date();
     return crmTickets.map((t) => {
       const account = accountById.get(t.companyId);
+      const supportTicket = supportTicketForDesignTicket(t, supportTickets);
+      const supportExecutiveIds = supportTicket ? ticketSupportAssigneeIds(supportTicket) : [];
       return {
         ...t,
         accountName: account?.name ?? "Account",
@@ -253,13 +270,27 @@ function CrmTicketTrackingPage() {
           ) || "—",
         daysOpen: daysOpenForTicket(t, now),
         categoryLabel: ticketCategoryLabel(t.category),
+        supportDeskId: supportTicket?.id ?? t.supportTicketId ?? "",
+        supportExecutiveIds,
+        supportExecutiveName:
+          formatAssigneeNames(supportExecutiveIds, (id) =>
+            resolveAssigneeName(id, users, employees),
+          ) || "",
       };
     });
-  }, [crmTickets, accountById, users, employees]);
+  }, [crmTickets, accountById, users, employees, supportTickets]);
 
   const supportDeskIds = useMemo(
     () => linkedDesignTicketIds(crmTickets, supportTickets),
     [crmTickets, supportTickets],
+  );
+  const techExecutiveOptions = useMemo(
+    () =>
+      users
+        .filter((user) => isTechDeskAssignee(user))
+        .map((user) => ({ id: user.id, name: user.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [users],
   );
 
   const support1Options = useMemo(
@@ -318,14 +349,24 @@ function CrmTicketTrackingPage() {
       const onSupportDesk = supportDeskIds.has(t.id);
       if (supportDeskFilter === "added" && !onSupportDesk) return false;
       if (supportDeskFilter === "not-added" && onSupportDesk) return false;
+      if (techExecutiveFilter === "unassigned") {
+        if (!t.supportDeskId || t.supportExecutiveIds.length > 0) return false;
+      } else if (
+        techExecutiveFilter !== "all" &&
+        !t.supportExecutiveIds.includes(techExecutiveFilter)
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.subject.toLowerCase().includes(q) ||
         t.ticketNumber.toLowerCase().includes(q) ||
         t.id.toLowerCase().includes(q) ||
+        t.supportDeskId.toLowerCase().includes(q) ||
         t.accountName.toLowerCase().includes(q) ||
         t.categoryLabel.toLowerCase().includes(q) ||
         t.assigneeName.toLowerCase().includes(q) ||
+        t.supportExecutiveName.toLowerCase().includes(q) ||
         t.supportManager1.toLowerCase().includes(q) ||
         t.supportManager2.toLowerCase().includes(q) ||
         t.salesManagerName.toLowerCase().includes(q) ||
@@ -343,6 +384,7 @@ function CrmTicketTrackingPage() {
     support2Filter,
     salesFilter,
     supportDeskFilter,
+    techExecutiveFilter,
     supportDeskIds,
     query,
   ]);
@@ -362,6 +404,7 @@ function CrmTicketTrackingPage() {
     support2Filter !== "all",
     salesFilter !== "all",
     supportDeskFilter !== "all",
+    techExecutiveFilter !== "all",
     Boolean(query),
   ].filter(Boolean).length;
 
@@ -537,7 +580,7 @@ function CrmTicketTrackingPage() {
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Subject, ID, account, assignee…"
+                    placeholder="Subject, ID, account, executive…"
                     aria-label="Search tickets"
                     className="h-8 w-full rounded-md border border-input bg-background pl-8 pr-3 text-xs outline-none focus:ring-2 focus:ring-ring/40"
                   />
@@ -647,6 +690,18 @@ function CrmTicketTrackingPage() {
                   ]}
                 />
               </DesignTicketFilterField>
+              <DesignTicketFilterField label="Tech executive" compact>
+                <DesignTicketSelect
+                  compact
+                  value={techExecutiveFilter}
+                  onChange={setTechExecutiveFilter}
+                  options={[
+                    { value: "all", label: "All tech executives" },
+                    { value: "unassigned", label: "Unassigned" },
+                    ...techExecutiveOptions.map((user) => ({ value: user.id, label: user.name })),
+                  ]}
+                />
+              </DesignTicketFilterField>
             </DesignTicketFilterBar>
           </div>
 
@@ -725,52 +780,52 @@ function CrmTicketTrackingPage() {
                       header: "Ticket ID",
                       sortable: true,
                       render: (t) => (
-                        <div>
-                          <button
-                            type="button"
-                            className="text-xs font-semibold text-primary hover:underline"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPreviewId(t.id);
-                            }}
-                          >
-                            {t.ticketNumber}
-                          </button>
-                          {supportDeskIds.has(t.id) ? (
-                            <div className="mt-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                              Support Desk
-                            </div>
-                          ) : null}
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "subject",
-                      header: "Subject",
-                      sortable: true,
-                      render: (t) => (
-                        <div className="min-w-[10rem] max-w-[16rem]">
-                          <div className="truncate text-xs font-medium">{t.subject}</div>
-                          <div className="truncate text-[10px] text-muted-foreground">
-                            {t.raisedByName}
-                            {t.createdBy.type === "client" ? " · Client" : ""}
+                        <div className="min-w-[7.5rem]">
+                          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                            <button
+                              type="button"
+                              className="text-xs font-semibold text-primary hover:underline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setPreviewId(t.id);
+                              }}
+                            >
+                              {t.ticketNumber}
+                            </button>
+                            {t.supportDeskId ? (
+                              <Link
+                                to="/crm/support/$ticketId"
+                                params={{ ticketId: t.supportDeskId }}
+                                className="text-[10px] font-semibold text-amber-700 hover:underline dark:text-amber-300"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {t.supportDeskId}
+                              </Link>
+                            ) : null}
                           </div>
                         </div>
                       ),
                     },
                     {
-                      key: "accountName",
-                      header: "Account",
+                      key: "subject",
+                      header: "Subject / Account",
                       sortable: true,
                       render: (t) => (
-                        <Link
-                          to="/crm/accounts/$accountId"
-                          params={{ accountId: t.companyId }}
-                          className="text-xs text-primary hover:underline"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {t.accountName}
-                        </Link>
+                        <div className="min-w-[12rem] max-w-[18rem]">
+                          <div className="truncate text-xs font-medium">{t.subject}</div>
+                          <Link
+                            to="/crm/accounts/$accountId"
+                            params={{ accountId: t.companyId }}
+                            className="mt-0.5 block truncate text-[11px] text-primary hover:underline"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {t.accountName}
+                          </Link>
+                          <div className="truncate text-[10px] text-muted-foreground">
+                            {t.raisedByName}
+                            {t.createdBy.type === "client" ? " · Client" : ""}
+                          </div>
+                        </div>
                       ),
                     },
                     {
@@ -868,6 +923,28 @@ function CrmTicketTrackingPage() {
                       header: "Support 1",
                       sortable: true,
                       render: (t) => twoLinePersonName(t.supportManager1),
+                    },
+                    {
+                      key: "supportExecutiveName",
+                      header: "Support Desk executive",
+                      sortable: true,
+                      render: (t) => {
+                        if (!t.supportDeskId) {
+                          return <span className="text-xs text-muted-foreground">—</span>;
+                        }
+                        const name = t.supportExecutiveName;
+                        if (!name) {
+                          return <span className="text-xs text-muted-foreground">Unassigned</span>;
+                        }
+                        return (
+                          <div className="flex min-w-[6.5rem] items-center gap-1.5">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-[9px] font-semibold text-amber-800 dark:text-amber-200">
+                              {personInitials(name)}
+                            </span>
+                            {twoLinePersonName(name)}
+                          </div>
+                        );
+                      },
                     },
                     {
                       key: "daysOpen",
