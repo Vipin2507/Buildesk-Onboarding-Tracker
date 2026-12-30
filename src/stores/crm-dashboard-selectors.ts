@@ -2,6 +2,7 @@ import { useMemo } from "react";
 
 import {
   calcCrmOnboardingProgress,
+  calcProductModuleProgress,
   createCrmOnboardingRecord,
   CRM_PRODUCT_MODULES,
   CRM_CORE_MODULES,
@@ -167,8 +168,8 @@ export type CrmAccountRow = CrmAccount & {
   pendingTraining: number;
   /** Providers configured across opted integration modules. */
   providers: string[];
-  /** CRM product modules opted in for this account. */
-  subscribedModules: { key: string; label: string }[];
+  /** CRM product modules opted in for this account, with each module's completion. */
+  subscribedModules: { key: string; label: string; progress: number }[];
   /** All enabled product module keys (core + integrations). */
   enabledModuleKeys: string[];
   overdue: boolean;
@@ -310,7 +311,11 @@ export function useCrmDashboardOverview() {
         ),
         subscribedModules: record.productModules
           .filter((m) => m.enabled && !isCrmIntegrationModule(m.key))
-          .map((m) => ({ key: m.key, label: m.label })),
+          .map((m) => ({
+            key: m.key,
+            label: m.label,
+            progress: calcProductModuleProgress(m, record),
+          })),
         enabledModuleKeys: record.productModules.filter((m) => m.enabled).map((m) => m.key),
         overdue,
         lastEngaged: lastEngagedByAccount.get(account.id) ?? null,

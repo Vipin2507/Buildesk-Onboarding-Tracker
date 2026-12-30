@@ -166,7 +166,7 @@ function columnValue(
     case "companyType":
       return row.companyType;
     case "modules":
-      return row.subscribedModules.map((m) => m.label).join(", ");
+      return row.subscribedModules.map((m) => `${m.label} ${m.progress}%`).join(", ");
     case "providers":
       return row.providers.join(", ");
     case "usersPurchased":

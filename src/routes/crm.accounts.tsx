@@ -1609,6 +1609,7 @@ function CrmAccountsPage() {
                   {
                     key: "subscribedModules",
                     header: "Modules",
+                    className: "min-w-[11.5rem]",
                     render: (r) => <CrmAccountModulesCell modules={r.subscribedModules} />,
                   },
                   {
