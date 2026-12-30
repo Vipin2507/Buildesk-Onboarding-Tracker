@@ -56,7 +56,7 @@ const paymentStatusSchema = z.enum([
 ]);
 
 const listFiltersSchema = z.object({
-  status: paymentStatusSchema.optional(),
+  status: z.union([paymentStatusSchema, z.string()]).optional(),
   salesManagerName: z.string().optional(),
   supportManager1: z.string().optional(),
   supportManager2: z.string().optional(),
@@ -119,7 +119,7 @@ function assertCanViewAccountId(user: { name: string; role: string }, accountId:
 
 function toListFilters(data: z.infer<typeof listFiltersSchema>): PaymentsListFilters {
   return {
-    status: (data.status ?? "all") as PaymentListFilterStatus,
+    status: (data.status?.trim() || "all") as PaymentListFilterStatus,
     salesManagerName: data.salesManagerName,
     supportManager1: data.supportManager1,
     supportManager2: data.supportManager2,

@@ -9,22 +9,23 @@ export type PaymentStatusTabItem = {
 
 export function PaymentsStatusTabs({
   tabs,
-  active,
-  onChange,
+  activeIds,
+  onToggle,
 }: {
   tabs: PaymentStatusTabItem[];
-  active: CrmPaymentStatusTabId;
-  onChange: (id: CrmPaymentStatusTabId) => void;
+  activeIds: CrmPaymentStatusTabId[];
+  onToggle: (id: CrmPaymentStatusTabId) => void;
 }) {
   return (
     <div className="flex flex-wrap gap-1">
       {tabs.map((tab) => {
-        const isActive = tab.id === active;
+        const isActive = tab.id === "all" ? activeIds.length === 0 : activeIds.includes(tab.id);
         return (
           <button
             key={tab.id}
             type="button"
-            onClick={() => onChange(tab.id)}
+            aria-pressed={isActive}
+            onClick={() => onToggle(tab.id)}
             className={cn(
               "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10px] font-medium transition-colors",
               isActive

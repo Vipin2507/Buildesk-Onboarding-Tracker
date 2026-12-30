@@ -25,6 +25,7 @@ import { DataTable } from "@/components/data-table";
 import {
   DesignTicketDateField,
   DesignTicketFilterField,
+  DesignTicketMultiSelect,
   DesignTicketSelect,
 } from "@/components/design-ticket/design-ticket-fields";
 import { DesignTicketFilterBar } from "@/components/design-ticket/design-ticket-shared";
@@ -52,7 +53,8 @@ import { crmAccountStatusLabel } from "@/lib/crm-account-status";
 import {
   crmPaymentsSearchSchema,
   crmPaymentsSearchToApiFilters,
-  parseCrmPaymentStatusTab,
+  parseCrmPaymentStatusTabs,
+  serializeCrmPaymentStatusTabs,
   type CrmPaymentStatusTabId,
   type CrmPaymentsSearch,
 } from "@/lib/crm-payments-search";
@@ -223,8 +225,10 @@ function CrmPaymentsPage() {
   const accounts = useCrmAccountStore((s) => s.accounts);
   const markRenewalCancelled = useCrmAccountStore((s) => s.markRenewalCancelled);
 
-  const statusTab = parseCrmPaymentStatusTab(search.status);
-  const showRenewalDate = statusTab === "renewal" || statusTab === "upcoming_renewal";
+  const statusTabs = parseCrmPaymentStatusTabs(search.status);
+  const showRenewalDate =
+    statusTabs.length > 0 &&
+    statusTabs.every((status) => status === "renewal" || status === "upcoming_renewal");
   const view = search.view ?? "ledger";
   const page = search.page ?? 1;
   const pageSize = useMemo(() => {
@@ -365,6 +369,27 @@ function CrmPaymentsPage() {
   const onStatusFilter = useCallback(
     (id: CrmPaymentStatusTabId) => {
       patchSearch({ status: id === "all" ? undefined : id });
+    },
+    [patchSearch],
+  );
+
+  const onStatusToggle = useCallback(
+    (id: CrmPaymentStatusTabId) => {
+      if (id === "all") {
+        patchSearch({ status: undefined });
+        return;
+      }
+      const next = statusTabs.includes(id)
+        ? statusTabs.filter((status) => status !== id)
+        : [...statusTabs, id];
+      patchSearch({ status: serializeCrmPaymentStatusTabs(next) });
+    },
+    [patchSearch, statusTabs],
+  );
+
+  const onStatusKeysChange = useCallback(
+    (keys: string[]) => {
+      patchSearch({ status: serializeCrmPaymentStatusTabs(keys) });
     },
     [patchSearch],
   );
@@ -679,8 +704,8 @@ function CrmPaymentsPage() {
             />
             <PaymentsStatusTabs
               tabs={statusTabItems}
-              active={statusTab}
-              onChange={onStatusFilter}
+              activeIds={statusTabs}
+              onToggle={onStatusToggle}
             />
           </>
         ) : null}
@@ -717,6 +742,7 @@ function CrmPaymentsPage() {
                   startFrom: undefined,
                   startTo: undefined,
                   scenario: undefined,
+                  status: undefined,
                   collection: undefined,
                   sortBy: undefined,
                   sortDir: undefined,
@@ -726,6 +752,19 @@ function CrmPaymentsPage() {
               });
             }}
           >
+            <DesignTicketFilterField label="Status" compact className="min-w-0">
+              <DesignTicketMultiSelect
+                compact
+                values={statusTabs}
+                onChange={onStatusKeysChange}
+                placeholder="All statuses"
+                searchPlaceholder="Search statuses…"
+                options={STATUS_TABS.filter((tab) => tab.id !== "all").map((tab) => ({
+                  value: tab.id,
+                  label: tab.label,
+                }))}
+              />
+            </DesignTicketFilterField>
             <DesignTicketFilterField label="Support 1" compact className="min-w-0">
               <DesignTicketSelect
                 compact
@@ -864,7 +903,7 @@ function CrmPaymentsPage() {
         <p className="px-0 py-8 text-center text-sm text-muted-foreground">Loading payments…</p>
       ) : rows.length === 0 ? (
         <div className="border-t px-0 py-8 text-center text-sm text-muted-foreground">
-          {total === 0 && !search.search && statusTab === "all"
+          {total === 0 && !search.search && statusTabs.length === 0
             ? "No payment data yet — payments appear when accounts have deal values and installments."
             : "No results match your filters."}
         </div>

@@ -37,7 +37,7 @@ type WindowId = "1" | "3" | "7" | "15" | "30" | "custom";
 type CardId = "all" | "using" | "quiet" | "leads" | "error" | "disconnected" | "missing";
 type UserGroupId = "all" | "0-5" | "6-10" | "11-20" | "21-50" | "51-100" | "100+";
 type ConnectionFilter = "all" | "connected" | "disconnected";
-type OnboardingSort = "default" | "newest" | "oldest";
+type DateAppliesTo = "usage" | "onboarding";
 
 export type CrmUsageFilters = {
   windowId: WindowId;
@@ -51,7 +51,9 @@ export type CrmUsageFilters = {
   userGroupFilter: UserGroupId;
   cityFilter: string;
   connectionFilter: ConnectionFilter;
-  onboardingSort: OnboardingSort;
+  dateAppliesTo: DateAppliesTo;
+  onboardingFrom: string;
+  onboardingTo: string;
   query: string;
 };
 
@@ -69,7 +71,9 @@ export const CRM_USAGE_FILTER_DEFAULTS: CrmUsageFilters = {
   userGroupFilter: "all",
   cityFilter: "all",
   connectionFilter: "all",
-  onboardingSort: "default",
+  dateAppliesTo: "usage",
+  onboardingFrom: "",
+  onboardingTo: "",
   query: "",
 };
 
@@ -97,11 +101,19 @@ const CONNECTION_OPTIONS: { value: ConnectionFilter; label: string }[] = [
   { value: "disconnected", label: "Not connected" },
 ];
 
-const ONBOARDING_SORT_OPTIONS: { value: OnboardingSort; label: string }[] = [
-  { value: "default", label: "Default order" },
-  { value: "newest", label: "Onboarding date · newest" },
-  { value: "oldest", label: "Onboarding date · oldest" },
+const DATE_APPLIES_TO_OPTIONS: { value: DateAppliesTo; label: string }[] = [
+  { value: "usage", label: "Usage window" },
+  { value: "onboarding", label: "Onboarding date" },
 ];
+
+function matchesOnboardingDate(startDate: string, fromDate: string, toDate: string) {
+  if (!fromDate && !toDate) return true;
+  const day = startDate.slice(0, 10);
+  if (!day) return false;
+  if (fromDate && day < fromDate) return false;
+  if (toDate && day > toDate) return false;
+  return true;
+}
 
 function matchesUserGroup(licensedUsers: number, group: UserGroupId) {
   const count = Math.max(0, Math.round(licensedUsers || 0));
@@ -228,9 +240,14 @@ function CrmUsagePage() {
     userGroupFilter,
     cityFilter,
     connectionFilter,
-    onboardingSort,
+    dateAppliesTo,
+    onboardingFrom,
+    onboardingTo,
     query,
   } = filters;
+  const datesApplyToOnboarding = dateAppliesTo === "onboarding";
+  const dateFromValue = datesApplyToOnboarding ? onboardingFrom : from;
+  const dateToValue = datesApplyToOnboarding ? onboardingTo : to;
 
   const [board, setBoard] = useState<CrmUsageBoard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -291,7 +308,7 @@ function CrmUsagePage() {
       userGroupFilter !== "all" ||
       cityFilter !== "all" ||
       connectionFilter !== "all" ||
-      onboardingSort !== "default" ||
+      Boolean(onboardingFrom || onboardingTo) ||
       query.trim() !== "" ||
       windowId !== "7",
   );
@@ -310,7 +327,9 @@ function CrmUsagePage() {
       userGroupFilter: "all",
       cityFilter: "all",
       connectionFilter: "all",
-      onboardingSort: "default",
+      dateAppliesTo: "usage",
+      onboardingFrom: "",
+      onboardingTo: "",
       query: "",
     });
   }, [setFilters]);
@@ -358,6 +377,7 @@ function CrmUsagePage() {
     }
     if (connectionFilter === "connected" && !row.connected) return false;
     if (connectionFilter === "disconnected" && row.connected) return false;
+    if (!matchesOnboardingDate(row.startDate, onboardingFrom, onboardingTo)) return false;
     return true;
   });
 
@@ -459,17 +479,8 @@ function CrmUsagePage() {
         );
       });
     }
-    if (onboardingSort === "default") return tableRows;
-    const sign = onboardingSort === "oldest" ? 1 : -1;
-    return [...tableRows].sort((a, b) => {
-      const av = a.startDate || "";
-      const bv = b.startDate || "";
-      if (!av && !bv) return a.name.localeCompare(b.name);
-      if (!av) return 1;
-      if (!bv) return -1;
-      return av.localeCompare(bv) * sign || a.name.localeCompare(b.name);
-    });
-  }, [tableRows, tableSort, onboardingSort]);
+    return tableRows;
+  }, [tableRows, tableSort]);
 
   const exportRows = useMemo(() => filterCrmUsageExportRows(sortedRows, query), [sortedRows, query]);
 
@@ -532,11 +543,11 @@ function CrmUsagePage() {
       patch: { connectionFilter: "all" },
     });
   }
-  if (onboardingSort !== "default") {
+  if (onboardingFrom || onboardingTo) {
     filterChips.push({
       id: "onboarding",
-      label: optionLabel(ONBOARDING_SORT_OPTIONS, onboardingSort),
-      patch: { onboardingSort: "default" },
+      label: `Onboarding ${onboardingFrom || "…"} – ${onboardingTo || "…"}`,
+      patch: { dateAppliesTo: "usage", onboardingFrom: "", onboardingTo: "" },
     });
   }
 
@@ -548,7 +559,7 @@ function CrmUsagePage() {
     Number(userGroupFilter !== "all") +
     Number(cityFilter !== "all") +
     Number(connectionFilter !== "all") +
-    Number(onboardingSort !== "default") +
+    Number(Boolean(onboardingFrom || onboardingTo)) +
     Number(windowId === "custom");
 
   function openAccount(accountId: string) {
@@ -723,8 +734,12 @@ function CrmUsagePage() {
         <DesignTicketDateField
           compact
           label="From"
-          value={from}
+          value={dateFromValue}
           onChange={(value) => {
+            if (datesApplyToOnboarding) {
+              setFilters({ onboardingFrom: value });
+              return;
+            }
             setFilters({
               windowId: "custom",
               from: value,
@@ -734,14 +749,36 @@ function CrmUsagePage() {
         <DesignTicketDateField
           compact
           label="To"
-          value={to}
+          value={dateToValue}
           onChange={(value) => {
+            if (datesApplyToOnboarding) {
+              setFilters({ onboardingTo: value });
+              return;
+            }
             setFilters({
               windowId: "custom",
               to: value,
             });
           }}
         />
+        <DesignTicketFilterField label="Date applies to" compact>
+          <DesignTicketSelect
+            compact
+            value={dateAppliesTo}
+            onChange={(value) => {
+              if (value === "onboarding") {
+                setFilters({
+                  dateAppliesTo: "onboarding",
+                  onboardingFrom: onboardingFrom || from,
+                  onboardingTo: onboardingTo || to,
+                });
+                return;
+              }
+              setFilters({ dateAppliesTo: "usage" });
+            }}
+            options={DATE_APPLIES_TO_OPTIONS}
+          />
+        </DesignTicketFilterField>
         <DesignTicketFilterField label="Status" compact>
           <DesignTicketSelect
             compact
@@ -796,17 +833,6 @@ function CrmUsagePage() {
             value={connectionFilter}
             onChange={(value) => setFilters({ connectionFilter: value as ConnectionFilter })}
             options={CONNECTION_OPTIONS}
-          />
-        </DesignTicketFilterField>
-        <DesignTicketFilterField label="Onboarding date" compact>
-          <DesignTicketSelect
-            compact
-            value={onboardingSort}
-            onChange={(value) => {
-              setTableSort(null);
-              setFilters({ onboardingSort: value as OnboardingSort });
-            }}
-            options={ONBOARDING_SORT_OPTIONS}
           />
         </DesignTicketFilterField>
           </div>

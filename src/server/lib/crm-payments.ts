@@ -517,7 +517,8 @@ export function runPaymentsBackfillIfNeeded(db: ReturnType<typeof getDb>) {
 }
 
 export type PaymentsListFilters = {
-  status?: PaymentListFilterStatus;
+  /** Single status or comma-separated statuses. Empty / "all" = any status. */
+  status?: PaymentListFilterStatus | string;
   salesManagerName?: string;
   supportManager1?: string;
   supportManager2?: string;
@@ -588,7 +589,8 @@ function applyPaymentsToolbarFilters(
     rows = rows.filter((row) => Boolean(row.renewalDate));
   }
 
-  const legacyIsRenewal = filters.status === "renewal";
+  const selectedStatuses = parsePaymentListStatuses(filters.status);
+  const legacyIsRenewal = selectedStatuses.length === 1 && selectedStatuses[0] === "renewal";
   const installmentFrom =
     filters.installmentFrom ?? (legacyIsRenewal ? undefined : filters.dueDateFrom);
   const installmentTo = filters.installmentTo ?? (legacyIsRenewal ? undefined : filters.dueDateTo);
@@ -639,6 +641,39 @@ function dateInRange(value: string | undefined, from?: string, to?: string) {
   return true;
 }
 
+const PAYMENT_LIST_STATUS_IDS = new Set<string>([
+  "all",
+  "overdue",
+  "due_this_week",
+  "due_this_month",
+  "due_in_45_days",
+  "due_in_90_days",
+  "upcoming",
+  "upcoming_renewal",
+  "fully_paid",
+  "not_started",
+  "lost",
+  "renewal",
+  "suspended",
+  "suspend_and_close",
+  "inactive",
+]);
+
+function parsePaymentListStatuses(value: string | undefined): PaymentListFilterStatus[] {
+  if (!value?.trim() || value.trim() === "all") return [];
+  const keys: PaymentListFilterStatus[] = [];
+  for (const part of value.split(",")) {
+    let key = part.trim();
+    if (key === "sales_lost" || key === "customer_lost") key = "suspend_and_close";
+    if (key === "lost") key = "inactive";
+    if (!key || key === "all" || !PAYMENT_LIST_STATUS_IDS.has(key)) continue;
+    if (!keys.includes(key as PaymentListFilterStatus)) {
+      keys.push(key as PaymentListFilterStatus);
+    }
+  }
+  return keys;
+}
+
 function applyPaymentsStatusFilter(
   items: PaymentListItem[],
   status: PaymentListFilterStatus,
@@ -685,8 +720,19 @@ function applyPaymentsListFilters(
   today: string,
 ): PaymentListItem[] {
   const rows = applyPaymentsToolbarFilters(items, filters);
-  const status = filters.status ?? "all";
-  return applyPaymentsStatusFilter(rows, status, today);
+  const statuses = parsePaymentListStatuses(filters.status);
+  if (statuses.length === 0) return rows;
+  if (statuses.length === 1) return applyPaymentsStatusFilter(rows, statuses[0]!, today);
+  const seen = new Set<string>();
+  const matched: PaymentListItem[] = [];
+  for (const status of statuses) {
+    for (const row of applyPaymentsStatusFilter(rows, status, today)) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      matched.push(row);
+    }
+  }
+  return matched;
 }
 
 export type PaymentListItem = {
@@ -849,12 +895,14 @@ export function queryPaymentListItems(
 
   items = applyPaymentsListFilters(items, filters, today);
 
+  const selectedStatuses = parsePaymentListStatuses(filters.status);
+  const renewalOnly =
+    selectedStatuses.length > 0 &&
+    selectedStatuses.every((status) => status === "renewal" || status === "upcoming_renewal");
   const sortBy =
-    filters.sortBy &&
-    !((filters.status === "renewal" || filters.status === "upcoming_renewal") &&
-      filters.sortBy === "nextDueDate")
+    filters.sortBy && !(renewalOnly && filters.sortBy === "nextDueDate")
       ? filters.sortBy
-      : filters.status === "renewal" || filters.status === "upcoming_renewal"
+      : renewalOnly
         ? "renewalDate"
         : (filters.sortBy ?? "nextDueDate");
   const dir = filters.sortDir === "desc" ? -1 : 1;
