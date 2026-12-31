@@ -480,12 +480,17 @@ export type ErpPaymentsSheetApplyRow = {
   dueDates?: string[];
   renewalOrNew?: string;
   remarks?: string;
+  sheetKind?: "legacy" | "detailed";
+  sheetHasProjectRows?: boolean;
+  nextDueAmount?: number | null;
+  paymentComplete?: boolean;
 };
 
 function sheetRowsForCompany(rows: ErpPaymentsSheetApplyRow[]): ErpPaymentsSheetRawRow[] {
   return rows.map((row, index) => ({
     rowNumber: index + 1,
     client: "",
+    projectName: null,
     renewalOrNew: row.renewalOrNew ?? "",
     startDate: row.startDate ?? null,
     endDate: row.endDate ?? null,
@@ -494,8 +499,15 @@ function sheetRowsForCompany(rows: ErpPaymentsSheetApplyRow[]): ErpPaymentsSheet
     paidAmount: row.paidAmount ?? null,
     pendingAmount: row.pendingAmount ?? null,
     dueDates: row.dueDates ?? [],
+    nextDueAmount: row.nextDueAmount ?? null,
     remarks: row.remarks ?? "",
     parseErrors: [],
+    sheetKind: row.sheetKind ?? "legacy",
+    cycle: "unknown",
+    fyPreviousReceived: null,
+    fyCurrentReceived: null,
+    paymentComplete: Boolean(row.paymentComplete),
+    subscription: "",
   }));
 }
 
@@ -505,6 +517,7 @@ function replaceSheetInstallments(
   amount: number,
   pendingAmount: number,
   multiYear: boolean,
+  projectId?: string | null,
 ) {
   const db = getDb();
   const now = nowIso();
@@ -515,9 +528,11 @@ function replaceSheetInstallments(
     .where(eq(t.companyPaymentInstallments.companyId, companyId))
     .all();
   for (const row of existing) {
-    if (row.notes === ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE) {
-      db.delete(t.companyPaymentInstallments).where(eq(t.companyPaymentInstallments.id, row.id)).run();
+    if (row.notes !== ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE) continue;
+    if (projectId) {
+      if (row.projectId !== projectId) continue;
     }
+    db.delete(t.companyPaymentInstallments).where(eq(t.companyPaymentInstallments.id, row.id)).run();
   }
   const dates = dueDates.length > 0 ? dueDates : [];
   dates.forEach((dueDate, index) => {
@@ -526,10 +541,10 @@ function replaceSheetInstallments(
       .values({
         id: newId(),
         companyId,
-        projectId: null,
+        projectId: projectId ?? null,
         sequence: index + 1,
-        label: multiYear ? `Year ${index + 1} payment` : "Renewal",
-        amount,
+        label: paid ? "Renewal" : multiYear ? `Year ${index + 1} payment` : "Installment",
+        amount: paid ? 0 : amount,
         dueDate: dueDate.slice(0, 10),
         status: paid ? "paid" : dueDate < today ? "overdue" : "pending",
         notes: ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE,
@@ -538,16 +553,176 @@ function replaceSheetInstallments(
       })
       .run();
   });
-  db.update(t.companies)
+  if (!projectId) {
+    db.update(t.companies)
+      .set({
+        installmentCount: dates.length,
+        installmentAmount: dates.length > 0 ? String(amount) : null,
+        installmentDueDate:
+          dates.find((date) => date >= today) ?? dates.at(-1) ?? null,
+        updatedAt: now,
+      })
+      .where(eq(t.companies.id, companyId))
+      .run();
+  }
+}
+
+function projectLedgerCount(projectId: string) {
+  return getDb()
+    .select()
+    .from(t.companyPaymentTransactions)
+    .where(eq(t.companyPaymentTransactions.projectId, projectId))
+    .all().length;
+}
+
+function applyDetailedProjectPayment(
+  project: typeof t.projects.$inferSelect,
+  row: ErpPaymentsSheetApplyRow,
+  now: string,
+) {
+  const db = getDb();
+  const deal = row.dealValueWithGst ?? row.dealValue ?? 0;
+  const paid = row.paidAmount ?? 0;
+  const pending = row.pendingAmount ?? Math.max(0, deal - paid);
+  const ledgerCount = projectLedgerCount(project.id);
+  db.update(t.projects)
     .set({
-      installmentCount: dates.length,
-      installmentAmount: dates.length > 0 ? String(amount) : null,
-      installmentDueDate:
-        dates.find((date) => date >= today) ?? dates.at(-1) ?? null,
+      dealSize: deal,
+      startDate: earlierStartDate(project.startDate, row.startDate),
+      paymentReceived: ledgerCount > 0 ? project.paymentReceived : paid,
+      pendingAmount: ledgerCount > 0 ? project.pendingAmount : pending,
+      paymentStatus: ledgerCount > 0 ? project.paymentStatus : derivePaymentStatus(paid, deal),
       updatedAt: now,
     })
-    .where(eq(t.companies.id, companyId))
+    .where(eq(t.projects.id, project.id))
     .run();
+  const dueDates = row.dueDates ?? [];
+  const installmentAmount =
+    row.paymentComplete || pending <= 0
+      ? 0
+      : (row.nextDueAmount ?? pending);
+  replaceSheetInstallments(
+    project.companyId,
+    dueDates,
+    installmentAmount,
+    pending,
+    false,
+    project.id,
+  );
+}
+
+function applyDetailedErpPaymentsSheet(
+  companyId: string,
+  companyRows: ErpPaymentsSheetApplyRow[],
+) {
+  const db = getDb();
+  const company = requireCompany(companyId);
+  const now = nowIso();
+  const projects = companyProjects(company.id);
+  const projectRows = companyRows.filter((row) => row.projectId);
+  const sheetHasProjectRows =
+    projectRows.length > 0 || companyRows.some((row) => row.sheetHasProjectRows);
+  let updatedProjects = 0;
+
+  if (sheetHasProjectRows) {
+    if (projectRows.length === 0) return 0;
+    const existing = db
+      .select()
+      .from(t.companyPaymentInstallments)
+      .where(eq(t.companyPaymentInstallments.companyId, company.id))
+      .all();
+    for (const row of existing) {
+      if (row.notes === ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE && !row.projectId) {
+        db.delete(t.companyPaymentInstallments).where(eq(t.companyPaymentInstallments.id, row.id)).run();
+      }
+    }
+    for (const row of projectRows) {
+      const project = projects.find((item) => item.id === row.projectId);
+      if (!project) continue;
+      applyDetailedProjectPayment(project, row, now);
+      updatedProjects += 1;
+    }
+  } else {
+    const combined = combineErpPaymentsSheetRows(sheetRowsForCompany(companyRows));
+    const shares = projectSharesForDeal(combined, projects.length);
+    const ledgerCount = db
+      .select()
+      .from(t.companyPaymentTransactions)
+      .where(eq(t.companyPaymentTransactions.companyId, company.id))
+      .all().length;
+    projects.forEach((project, index) => {
+      const deal = shares.deal[index] ?? 0;
+      const paid = shares.paid[index] ?? 0;
+      const pending = shares.pending[index] ?? Math.max(0, deal - paid);
+      db.update(t.projects)
+        .set({
+          dealSize: deal,
+          startDate: earlierStartDate(project.startDate, combined.startDate),
+          paymentReceived: ledgerCount > 0 ? project.paymentReceived : paid,
+          pendingAmount: ledgerCount > 0 ? project.pendingAmount : pending,
+          paymentStatus: ledgerCount > 0 ? project.paymentStatus : derivePaymentStatus(paid, deal),
+          updatedAt: now,
+        })
+        .where(eq(t.projects.id, project.id))
+        .run();
+      updatedProjects += 1;
+    });
+    const source = companyRows[0];
+    replaceSheetInstallments(
+      company.id,
+      combined.dueDates,
+      source?.paymentComplete ? 0 : (source?.nextDueAmount ?? combined.annualPendingAmount),
+      combined.annualPendingAmount,
+      false,
+    );
+  }
+
+  const renewalDates = companyRows
+    .filter((row) => row.paymentComplete)
+    .flatMap((row) => row.dueDates ?? [])
+    .sort();
+  const startDates = companyRows.map((row) => row.startDate).filter((value): value is string => Boolean(value));
+  const companySet: Record<string, unknown> = { updatedAt: now };
+  if (startDates[0]) companySet.startDate = earlierStartDate(company.startDate, startDates.sort()[0]);
+  if (renewalDates[0]) {
+    companySet.endDate = renewalDates.at(-1);
+    companySet.planExpiry = renewalDates.at(-1);
+  }
+  const canceled = companyRows.some((row) => /cancel/i.test(row.remarks ?? ""));
+  if (canceled) companySet.commercialStatus = "Canceled";
+  const openDue = db
+    .select()
+    .from(t.companyPaymentInstallments)
+    .where(eq(t.companyPaymentInstallments.companyId, company.id))
+    .all()
+    .filter((row) => row.status !== "paid" && row.status !== "waived")
+    .map((row) => row.dueDate.slice(0, 10))
+    .sort();
+  if (openDue[0]) companySet.installmentDueDate = openDue[0];
+  db.update(t.companies).set(companySet).where(eq(t.companies.id, company.id)).run();
+
+  if (projects.length > 0) {
+    const deal = companyProjects(company.id).reduce((sum, project) => sum + num(project.dealSize), 0);
+    db.update(t.companies)
+      .set({
+        dealSize: String(deal),
+        updatedAt: nowIso(),
+      })
+      .where(eq(t.companies.id, company.id))
+      .run();
+  } else {
+    const combined = combineErpPaymentsSheetRows(sheetRowsForCompany(companyRows));
+    db.update(t.companies)
+      .set({
+        dealSize: String(combined.annualDealWithGst),
+        amountWithGst: String(combined.dealValueWithGst ?? combined.annualDealWithGst),
+        updatedAt: nowIso(),
+      })
+      .where(eq(t.companies.id, company.id))
+      .run();
+  }
+  syncCompanyPaymentRollups(company.id);
+  return updatedProjects;
 }
 
 export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
@@ -563,6 +738,11 @@ export function applyErpPaymentsSheetBatch(rows: ErpPaymentsSheetApplyRow[]) {
   let updatedCompanies = 0;
 
   for (const [companyId, companyRows] of grouped) {
+    if (companyRows.some((row) => row.sheetKind === "detailed")) {
+      updatedProjects += applyDetailedErpPaymentsSheet(companyId, companyRows);
+      updatedCompanies += 1;
+      continue;
+    }
     const company = requireCompany(companyId);
     const now = nowIso();
     const combined = combineErpPaymentsSheetRows(sheetRowsForCompany(companyRows));
@@ -1125,8 +1305,24 @@ function computeInstallmentDueInfo(
     .sort((a, b) => a.dueDate.slice(0, 10).localeCompare(b.dueDate.slice(0, 10)));
 
   const next = upcoming[0];
-  const nextDueDate = next?.dueDate.slice(0, 10) ?? companyInstallmentDueDate?.slice(0, 10);
-  const nextDueAmount = next ? Number(next.amount) || 0 : undefined;
+  const overdueNext = open
+    .filter((item) => item.dueDate.slice(0, 10) < today)
+    .sort((a, b) => a.dueDate.slice(0, 10).localeCompare(b.dueDate.slice(0, 10)))[0];
+  const renewal = !next && !overdueNext
+    ? installments
+        .filter((item) => item.status === "paid" && item.dueDate && item.dueDate.slice(0, 10) >= today)
+        .sort((a, b) => a.dueDate.slice(0, 10).localeCompare(b.dueDate.slice(0, 10)))[0]
+    : undefined;
+  const nextDueDate =
+    next?.dueDate.slice(0, 10) ??
+    overdueNext?.dueDate.slice(0, 10) ??
+    renewal?.dueDate.slice(0, 10) ??
+    companyInstallmentDueDate?.slice(0, 10);
+  const nextDueAmount = next
+    ? Number(next.amount) || 0
+    : overdueNext
+      ? Number(overdueNext.amount) || 0
+      : undefined;
 
   let dueBucket: InstallmentDueInfo["dueBucket"] = "none";
   if (overdueInstallmentCount > 0 || overdueAmount > 0) {

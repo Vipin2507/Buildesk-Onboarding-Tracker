@@ -65,9 +65,14 @@ const HEADER_ALIASES: Record<Header, string[]> = {
 
 export const ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE = "Imported from payments sheet";
 
+export type ErpPaymentsSheetKind = "legacy" | "detailed";
+export type ErpPaymentsCycleKind = "new" | "renewed" | "not_renewed" | "unknown";
+export type ErpPaymentsRowRole = "company" | "project" | "company-total";
+
 export type ErpPaymentsSheetRawRow = {
   rowNumber: number;
   client: string;
+  projectName: string | null;
   renewalOrNew: string;
   startDate: string | null;
   endDate: string | null;
@@ -76,8 +81,15 @@ export type ErpPaymentsSheetRawRow = {
   paidAmount: number | null;
   pendingAmount: number | null;
   dueDates: string[];
+  nextDueAmount: number | null;
   remarks: string;
   parseErrors: string[];
+  sheetKind: ErpPaymentsSheetKind;
+  cycle: ErpPaymentsCycleKind;
+  fyPreviousReceived: number | null;
+  fyCurrentReceived: number | null;
+  paymentComplete: boolean;
+  subscription: string;
 };
 
 export type ErpPaymentsCombinedDeal = {
@@ -102,7 +114,9 @@ export type ErpPaymentsCombinedDeal = {
 export type ErpPaymentsSheetPlanRow = ErpPaymentsSheetRawRow & {
   companyId?: string;
   companyName?: string;
+  projectId?: string;
   projectCount?: number;
+  describedProjectCount?: number;
   years?: number;
   multiYear?: boolean;
   projectDealWithGst?: number | null;
@@ -110,6 +124,7 @@ export type ErpPaymentsSheetPlanRow = ErpPaymentsSheetRawRow & {
   projectPendingAmount?: number | null;
   nextDueDate?: string | null;
   renewalDate?: string | null;
+  role?: ErpPaymentsRowRole;
   action: "update" | "pick" | "skip" | "error";
   reason?: string;
 };
@@ -120,6 +135,118 @@ export type ErpPaymentsSheetPlan = {
 };
 
 export type ErpPaymentsPickOverrides = Record<number, { companyId?: string; projectId?: string; skip?: boolean }>;
+
+export function indianFyLabels(today = new Date()) {
+  const year = today.getFullYear();
+  const startYear = today.getMonth() >= 3 ? year : year - 1;
+  const label = (fyStart: number) =>
+    `${String(fyStart).slice(-2)}-${String(fyStart + 1).slice(-2)}`;
+  return {
+    previous: label(startYear - 1),
+    current: label(startYear),
+    currentStart: `${startYear}-04-01`,
+    currentEnd: `${startYear + 1}-03-31`,
+  };
+}
+
+export function splitCompanyProjectLabel(value: string) {
+  const raw = value.trim();
+  const slash = raw.indexOf("/");
+  if (slash < 0) return { company: raw, project: null as string | null };
+  const company = raw.slice(0, slash).trim();
+  const project = raw.slice(slash + 1).trim();
+  return { company: company || raw, project: project || null };
+}
+
+function fyHeaderLabel(header: string) {
+  const match = header.match(/(\d{2})\s*[-/]\s*(\d{2})/);
+  return match ? `${match[1]}-${match[2]}` : null;
+}
+
+function isDetailedPaymentsSheet(keys: string[]) {
+  const normalized = keys.map((key) => normKey(key));
+  const hasCompany = normalized.some((key) => key === "company" || key === "companyname");
+  const hasDeal = normalized.some((key) => key === "deal" || key === "dealvalue");
+  const hasFy = keys.some((key) => Boolean(fyHeaderLabel(key)));
+  const hasNextDue = normalized.some((key) => key.includes("nextdue"));
+  return hasCompany && hasDeal && (hasFy || hasNextDue);
+}
+
+function currentCycleAmounts(input: {
+  deal: number | null;
+  pending: number | null;
+  fyPrevious: number | null;
+  fyCurrent: number | null;
+}) {
+  const previousHas = input.fyPrevious != null;
+  const currentHas = input.fyCurrent != null;
+  const cycle: ErpPaymentsCycleKind = !previousHas && currentHas
+    ? "new"
+    : previousHas && currentHas
+      ? "renewed"
+      : previousHas && !currentHas
+        ? "not_renewed"
+        : "unknown";
+  const deal = input.deal ?? 0;
+  const pending =
+    input.pending ??
+    (currentHas ? Math.max(0, deal - (input.fyCurrent ?? 0)) : previousHas ? Math.max(0, deal - (input.fyPrevious ?? 0)) : deal);
+  const paid = currentHas
+    ? (input.fyCurrent ?? 0)
+    : Math.max(0, roundMoney(deal - pending));
+  return {
+    cycle,
+    paid: roundMoney(paid),
+    pending: roundMoney(pending),
+    paymentComplete: pending <= 0.009,
+    renewalOrNew: cycle === "new" ? "New" : cycle === "renewed" ? "Renewal" : cycle === "not_renewed" ? "Not renewed" : "",
+  };
+}
+
+function detailedHeaderMap(keys: string[]) {
+  const fy = indianFyLabels();
+  const mapped: {
+    company?: string;
+    deal?: string;
+    pending?: string;
+    payment?: string;
+    nextDueDate?: string;
+    nextDueAmount?: string;
+    modules?: string;
+    subscription?: string;
+    fyPrevious?: string;
+    fyCurrent?: string;
+  } = {};
+  for (const key of keys) {
+    const normalized = normKey(key);
+    const year = fyHeaderLabel(key);
+    if (year === fy.previous) mapped.fyPrevious = key;
+    else if (year === fy.current) mapped.fyCurrent = key;
+    else if (!mapped.company && (normalized === "company" || normalized === "companyname")) mapped.company = key;
+    else if (!mapped.deal && (normalized === "deal" || normalized === "dealvalue")) mapped.deal = key;
+    else if (!mapped.pending && (normalized === "pending" || normalized === "pendingamount")) mapped.pending = key;
+    else if (!mapped.nextDueAmount && (normalized === "nextdueamount" || normalized === "dueamount")) {
+      mapped.nextDueAmount = key;
+    } else if (
+      !mapped.nextDueDate &&
+      (normalized === "nextduedate" || normalized === "nextdue" || normalized === "renewaldate")
+    ) {
+      mapped.nextDueDate = key;
+    } else if (
+      !mapped.payment &&
+      (normalized === "payment" ||
+        normalized === "paymentstatus" ||
+        normalized === "status" ||
+        normalized.startsWith("payment"))
+    ) {
+      mapped.payment = key;
+    } else if (!mapped.modules && normalized === "modules") mapped.modules = key;
+    else if (!mapped.subscription && (normalized.startsWith("subscrip") || normalized === "subscription")) {
+      mapped.subscription = key;
+    }
+  }
+  return mapped;
+}
 
 function normKey(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -322,7 +449,10 @@ export async function parseErpPaymentsSheetFile(file: File): Promise<ErpPayments
   if (!sheet) throw new Error("The file has no sheet");
   const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: true });
   if (json.length === 0) throw new Error("No data rows found. Check the headers and try again.");
-  const mapped = mapHeaders(Object.keys(json[0] ?? {}));
+  const keys = Object.keys(json[0] ?? {});
+  if (isDetailedPaymentsSheet(keys)) return parseDetailedPaymentsRows(json);
+
+  const mapped = mapHeaders(keys);
   if (!mapped["Company Name"]) {
     throw new Error(`Missing Company Name column. Expected: ${ERP_PAYMENTS_SHEET_HEADERS.join(", ")}`);
   }
@@ -344,6 +474,7 @@ export async function parseErpPaymentsSheetFile(file: File): Promise<ErpPayments
     return {
       rowNumber: index + 2,
       client,
+      projectName: null,
       renewalOrNew: read("Renewal/New"),
       startDate,
       endDate,
@@ -352,8 +483,66 @@ export async function parseErpPaymentsSheetFile(file: File): Promise<ErpPayments
       paidAmount: parseNumber(mapped["Paid amount"] ? row[mapped["Paid amount"]!] : ""),
       pendingAmount: parseNumber(mapped["Pending amount"] ? row[mapped["Pending amount"]!] : ""),
       dueDates: due.dates,
+      nextDueAmount: null,
       remarks: read("Remarks"),
       parseErrors: client ? parseErrors : ["Company Name is required", ...parseErrors],
+      sheetKind: "legacy" as const,
+      cycle: "unknown" as const,
+      fyPreviousReceived: null,
+      fyCurrentReceived: null,
+      paymentComplete: false,
+      subscription: "",
+    };
+  });
+}
+
+function parseDetailedPaymentsRows(json: Record<string, unknown>[]): ErpPaymentsSheetRawRow[] {
+  const mapped = detailedHeaderMap(Object.keys(json[0] ?? {}));
+  if (!mapped.company) throw new Error("Missing Company column.");
+  if (!mapped.deal) throw new Error("Missing Deal column.");
+  const fy = indianFyLabels();
+
+  return json.map((row, index) => {
+    const parseErrors: string[] = [];
+    const label = cellStr(mapped.company ? row[mapped.company] : "");
+    const split = splitCompanyProjectLabel(label);
+    const deal = parseNumber(mapped.deal ? row[mapped.deal] : "");
+    const pending = parseNumber(mapped.pending ? row[mapped.pending] : "");
+    const fyPrevious = parseNumber(mapped.fyPrevious ? row[mapped.fyPrevious] : "");
+    const fyCurrent = parseNumber(mapped.fyCurrent ? row[mapped.fyCurrent] : "");
+    const dueRaw = mapped.nextDueDate ? row[mapped.nextDueDate] : "";
+    const due = parseSheetDueDates(dueRaw);
+    const nextDueAmount = parseNumber(mapped.nextDueAmount ? row[mapped.nextDueAmount] : "");
+    const payment = cellStr(mapped.payment ? row[mapped.payment] : "");
+    const subscription = cellStr(mapped.subscription ? row[mapped.subscription] : "");
+    const amounts = currentCycleAmounts({ deal, pending, fyPrevious, fyCurrent });
+    if (deal == null) parseErrors.push("Deal is required");
+    if (due.invalid) parseErrors.push("Next due date is not a valid date");
+    const nextDue = due.dates[0] ?? null;
+    const startDate = amounts.cycle === "new" ? fy.currentStart : null;
+    const endDate = amounts.paymentComplete ? nextDue : null;
+
+    return {
+      rowNumber: index + 2,
+      client: split.company,
+      projectName: split.project,
+      renewalOrNew: amounts.renewalOrNew,
+      startDate,
+      endDate,
+      dealValue: deal,
+      dealValueWithGst: deal,
+      paidAmount: amounts.paid,
+      pendingAmount: amounts.pending,
+      dueDates: due.dates,
+      nextDueAmount,
+      remarks: [subscription, payment].filter(Boolean).join(" · "),
+      parseErrors: split.company ? parseErrors : ["Company is required", ...parseErrors],
+      sheetKind: "detailed" as const,
+      cycle: amounts.cycle,
+      fyPreviousReceived: fyPrevious,
+      fyCurrentReceived: fyCurrent,
+      paymentComplete: amounts.paymentComplete || /fully\s*paid/i.test(payment),
+      subscription,
     };
   });
 }
@@ -363,34 +552,123 @@ function findCompanies(client: string, companies: Company[]) {
   return companies.filter((company) => normalizeCompanyName(company.name) === name);
 }
 
+function findProjects(companyId: string, projectName: string, projects: Project[]) {
+  const key = normalizeCompanyName(projectName);
+  const companyProjects = projects.filter((project) => project.companyId === companyId);
+  const exact = companyProjects.filter((project) => normalizeCompanyName(project.name) === key);
+  if (exact.length > 0) return exact;
+  return companyProjects.filter((project) => {
+    const name = normalizeCompanyName(project.name);
+    return name.includes(key) || key.includes(name);
+  });
+}
+
 export function buildErpPaymentsSheetPlan(
   rawRows: ErpPaymentsSheetRawRow[],
   companies: Company[],
   projects: Project[],
   picks: ErpPaymentsPickOverrides,
 ): ErpPaymentsSheetPlan {
-  const matched = rawRows.map((raw) => {
+  const companyMatched = rawRows.map((raw) => {
     const pick = picks[raw.rowNumber];
-    if (pick?.skip) return { ...raw, action: "skip" as const, reason: "Skipped" };
+    if (pick?.skip) return { raw, company: null as Company | null, skip: true, error: null as string | null };
     if (raw.parseErrors.length > 0) {
-      return { ...raw, action: "error" as const, reason: raw.parseErrors.join(" · ") };
+      return { raw, company: null, skip: false, error: raw.parseErrors.join(" · ") };
     }
-
     const companyMatches = pick?.companyId
       ? companies.filter((company) => company.id === pick.companyId)
       : findCompanies(raw.client, companies);
-    if (companyMatches.length !== 1) {
+    return {
+      raw,
+      company: companyMatches.length === 1 ? companyMatches[0]! : null,
+      skip: false,
+      error: companyMatches.length === 1
+        ? null
+        : companyMatches.length === 0
+          ? "Company not found"
+          : "More than one company matches",
+    };
+  });
+
+  const companyIdsWithProjectRows = new Set(
+    companyMatched
+      .filter((item) => item.raw.sheetKind === "detailed" && item.raw.projectName && item.company)
+      .map((item) => item.company!.id),
+  );
+  const sheetNamesWithProjectRows = new Set(
+    rawRows
+      .filter((row) => row.sheetKind === "detailed" && row.projectName)
+      .map((row) => normalizeCompanyName(row.client)),
+  );
+
+  const matched = companyMatched.map(({ raw, company, skip, error }) => {
+    const pick = picks[raw.rowNumber];
+    if (skip) return { ...raw, action: "skip" as const, reason: "Skipped" };
+    if (error && !company) {
       return {
         ...raw,
-        action: "pick" as const,
-        reason: companyMatches.length === 0 ? "Company not found" : "More than one company matches",
+        action: raw.parseErrors.length > 0 ? ("error" as const) : ("pick" as const),
+        reason: error,
       };
     }
-    const company = companyMatches[0]!;
+    if (!company) {
+      return { ...raw, action: "pick" as const, reason: "Company not found" };
+    }
+    const hasDescribedProjects =
+      companyIdsWithProjectRows.has(company.id) ||
+      sheetNamesWithProjectRows.has(normalizeCompanyName(raw.client));
+    const role: ErpPaymentsRowRole = raw.projectName
+      ? "project"
+      : raw.sheetKind === "detailed" && hasDescribedProjects
+        ? "company-total"
+        : "company";
+    if (role === "company-total") {
+      const trackerCount = projects.filter((project) => project.companyId === company.id).length;
+      const describedCount = rawRows.filter(
+        (item) =>
+          item.sheetKind === "detailed" &&
+          item.projectName &&
+          normalizeCompanyName(item.client) === normalizeCompanyName(raw.client),
+      ).length;
+      return {
+        ...raw,
+        companyId: company.id,
+        companyName: company.name,
+        role,
+        projectCount: trackerCount,
+        describedProjectCount: describedCount,
+        action: "skip" as const,
+        reason: `Company total — update ${describedCount} described ${describedCount === 1 ? "project" : "projects"} only`,
+      };
+    }
+    if (role === "project" && raw.projectName) {
+      const projectMatches = pick?.projectId
+        ? projects.filter((project) => project.id === pick.projectId && project.companyId === company.id)
+        : findProjects(company.id, raw.projectName, projects);
+      if (projectMatches.length !== 1) {
+        return {
+          ...raw,
+          companyId: company.id,
+          companyName: company.name,
+          role,
+          action: "pick" as const,
+          reason: projectMatches.length === 0 ? "Project not found" : "More than one project matches",
+        };
+      }
+      return {
+        ...raw,
+        companyId: company.id,
+        companyName: company.name,
+        projectId: projectMatches[0]!.id,
+        role,
+        action: "update" as const,
+      };
+    }
     return {
       ...raw,
       companyId: company.id,
       companyName: company.name,
+      role,
       action: "update" as const,
     };
   });
@@ -405,6 +683,24 @@ export function buildErpPaymentsSheetPlan(
 
   const rows = matched.map((row) => {
     if (row.action !== "update" || !row.companyId) return row;
+    if (row.sheetKind === "detailed") {
+      const deal = row.dealValueWithGst ?? row.dealValue ?? 0;
+      const describedProjectCount = (grouped.get(row.companyId) ?? []).filter(
+        (item) => "projectId" in item && Boolean(item.projectId),
+      ).length;
+      return {
+        ...row,
+        projectCount: projects.filter((project) => project.companyId === row.companyId).length,
+        describedProjectCount,
+        years: 1,
+        multiYear: false,
+        projectDealWithGst: deal,
+        projectPaidAmount: row.paidAmount ?? 0,
+        projectPendingAmount: row.pendingAmount ?? 0,
+        nextDueDate: row.dueDates[0] ?? null,
+        renewalDate: row.paymentComplete ? (row.dueDates[0] ?? null) : null,
+      };
+    }
     const companyRows = grouped.get(row.companyId) ?? [row];
     const combined = combineErpPaymentsSheetRows(companyRows);
     const projectCount = projects.filter((project) => project.companyId === row.companyId).length;
@@ -431,6 +727,33 @@ export function buildErpPaymentsSheetPlan(
       error: rows.filter((row) => row.action === "error").length,
     },
   };
+}
+
+/** Tracker projects for companies whose sheet listed projects, excluding projects named on the sheet. */
+export function leftoverProjectsAfterPaymentsImport(
+  plan: ErpPaymentsSheetPlan,
+  projects: Project[],
+): Project[] {
+  const describedCompanyIds = new Set(
+    plan.rows.filter((row) => row.projectName && row.companyId).map((row) => row.companyId!),
+  );
+  const describedProjectIds = new Set(
+    plan.rows.filter((row) => row.projectId).map((row) => row.projectId!),
+  );
+  const describedNamesByCompany = new Map<string, Set<string>>();
+  for (const row of plan.rows) {
+    if (!row.companyId || !row.projectName) continue;
+    const names = describedNamesByCompany.get(row.companyId) ?? new Set<string>();
+    names.add(normalizeCompanyName(row.projectName));
+    describedNamesByCompany.set(row.companyId, names);
+  }
+  return projects.filter((project) => {
+    if (!describedCompanyIds.has(project.companyId)) return false;
+    if (describedProjectIds.has(project.id)) return false;
+    const describedNames = describedNamesByCompany.get(project.companyId);
+    if (describedNames?.has(normalizeCompanyName(project.name))) return false;
+    return true;
+  });
 }
 
 /** Annual GST deal after year division, before the per-project split. */

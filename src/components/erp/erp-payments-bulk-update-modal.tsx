@@ -12,6 +12,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDeleteDialog } from "@/components/entity-form-modal";
 import {
   Command,
   CommandEmpty,
@@ -21,17 +23,19 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { applyErpPaymentsSheet, listProjects } from "@/lib/api";
+import { applyErpPaymentsSheet, deleteProject as apiDeleteProject, listProjects } from "@/lib/api";
 import {
   buildErpPaymentsSheetPlan,
   downloadErpPaymentsSheetTemplate,
+  indianFyLabels,
+  leftoverProjectsAfterPaymentsImport,
   parseErpPaymentsSheetFile,
   type ErpPaymentsPickOverrides,
   type ErpPaymentsSheetRawRow,
 } from "@/lib/erp-payments-sheet-import";
 import { cn, formatInr } from "@/lib/utils";
 import { useCompanyStore, useProjectStore } from "@/stores";
-import type { Company } from "@/types";
+import type { Company, Project } from "@/types";
 
 function CompanySearchPicker({
   companies,
@@ -114,6 +118,34 @@ function CompanySearchPicker({
   );
 }
 
+function ProjectSearchPicker({
+  projects,
+  value,
+  onChange,
+}: {
+  projects: Project[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select
+      className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">Choose project</option>
+      {projects
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((project) => (
+          <option key={project.id} value={project.id}>
+            {project.name}
+          </option>
+        ))}
+    </select>
+  );
+}
+
 export function ErpPaymentsBulkUpdateModal({
   open,
   onOpenChange,
@@ -126,17 +158,22 @@ export function ErpPaymentsBulkUpdateModal({
   const companies = useCompanyStore((s) => s.companies);
   const refreshCompanies = useCompanyStore((s) => s.refreshCompaniesFromServer);
   const projects = useProjectStore((s) => s.projects);
+  const deleteProject = useProjectStore((s) => s.deleteProject);
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<ErpPaymentsSheetRawRow[] | null>(null);
   const [picks, setPicks] = useState<ErpPaymentsPickOverrides>({});
   const [parseError, setParseError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [leftoverProjects, setLeftoverProjects] = useState<Project[] | null>(null);
+  const [selectedLeftoverIds, setSelectedLeftoverIds] = useState<Set<string>>(() => new Set());
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const companyOptions = useMemo(
     () => companies.slice().sort((a, b) => a.name.localeCompare(b.name)),
     [companies],
   );
+  const fy = indianFyLabels();
 
   const plan = useMemo(() => {
     if (!rawRows) return null;
@@ -149,6 +186,9 @@ export function ErpPaymentsBulkUpdateModal({
     setPicks({});
     setParseError(null);
     setBusy(false);
+    setLeftoverProjects(null);
+    setSelectedLeftoverIds(new Set());
+    setConfirmDeleteOpen(false);
     if (inputRef.current) inputRef.current.value = "";
   }
 
@@ -195,7 +235,8 @@ export function ErpPaymentsBulkUpdateModal({
         data: {
           rows: rows.map((row) => ({
             companyId: row.companyId!,
-            applyToAllProjects: true,
+            projectId: row.projectId,
+            applyToAllProjects: !row.projectId,
             dealValue: row.dealValue,
             dealValueWithGst: row.dealValueWithGst,
             paidAmount: row.paidAmount,
@@ -205,6 +246,10 @@ export function ErpPaymentsBulkUpdateModal({
             dueDates: row.dueDates,
             renewalOrNew: row.renewalOrNew || undefined,
             remarks: row.remarks || undefined,
+            sheetKind: row.sheetKind,
+            sheetHasProjectRows: Boolean(row.projectId) || (row.describedProjectCount ?? 0) > 0,
+            nextDueAmount: row.nextDueAmount,
+            paymentComplete: row.paymentComplete,
           })),
         },
       });
@@ -215,6 +260,12 @@ export function ErpPaymentsBulkUpdateModal({
         `Updated ${result.updatedCompanies} companies and ${result.updatedProjects} projects`,
       );
       onSuccess?.();
+      const leftovers = leftoverProjectsAfterPaymentsImport(plan, nextProjects);
+      if (leftovers.length > 0) {
+        setLeftoverProjects(leftovers);
+        setSelectedLeftoverIds(new Set(leftovers.map((project) => project.id)));
+        return;
+      }
       handleOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Bulk update failed");
@@ -223,23 +274,125 @@ export function ErpPaymentsBulkUpdateModal({
     }
   }
 
+  async function deleteSelectedLeftovers() {
+    const ids = [...selectedLeftoverIds];
+    if (ids.length === 0) return;
+    setBusy(true);
+    try {
+      for (const id of ids) {
+        await apiDeleteProject({ data: { id } });
+        deleteProject(id, { sync: false });
+      }
+      await refreshCompanies();
+      const nextProjects = await listProjects({ data: {} });
+      useProjectStore.setState({ projects: nextProjects });
+      onSuccess?.();
+      toast.success(`Deleted ${ids.length} ${ids.length === 1 ? "project" : "projects"}`);
+      handleOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete projects");
+    } finally {
+      setBusy(false);
+      setConfirmDeleteOpen(false);
+    }
+  }
+
   const updateCount = plan?.summary.update ?? 0;
+  const leftoverGroups = useMemo(() => {
+    if (!leftoverProjects) return [];
+    const groups = new Map<string, { companyId: string; companyName: string; projects: Project[] }>();
+    for (const project of leftoverProjects) {
+      const companyName =
+        companies.find((company) => company.id === project.companyId)?.name ?? "Company";
+      const group = groups.get(project.companyId) ?? {
+        companyId: project.companyId,
+        companyName,
+        projects: [],
+      };
+      group.projects.push(project);
+      groups.set(project.companyId, group);
+    }
+    return [...groups.values()];
+  }, [companies, leftoverProjects]);
+  const showingCleanup = Boolean(leftoverProjects && leftoverProjects.length > 0);
 
   return (
+    <>
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent className="flex max-h-[90vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
         <AlertDialogHeader className="shrink-0 border-b px-5 py-4 text-left">
-          <AlertDialogTitle>Bulk update payments</AlertDialogTitle>
+          <AlertDialogTitle>
+            {showingCleanup ? "Projects not on the sheet" : "Bulk update payments"}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            Upload the ERP payments sheet. Start date and End date are read as DD-MM-YYYY. Company Name matches the company. Deal value with GST,
-            paid amount, and pending amount are split equally across that company’s projects. Deals
-            longer than one year are divided by the number of years. Multi-year deals keep the next
-            payment due dates; one-year deals keep the renewal date. Recorded payment history stays
-            as it is.
+            {showingCleanup
+              ? "These tracker projects were not described on the sheet for their company. Select the ones to delete, or keep them."
+              : "Upload the ERP payments sheet. The detailed sheet uses Company, Deal, 25-26, 26-27, Pending, Payment status, Next due date, and Next due amount. Company is either the company name or company / project. Deal is one year. Empty 25-26 means the account started in 26-27; only 25-26 means it is not renewed yet; both years means it was renewed. Next due date is the installment date until the cycle is fully paid, then the renewal date. If the sheet lists a company and its projects, only those described projects are updated. Auto-divide runs only when the sheet mentions the company alone. The older start/end date sheet still works. Recorded payment history stays as it is."}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+          {showingCleanup ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {leftoverProjects?.length ?? 0} remaining{" "}
+                  {(leftoverProjects?.length ?? 0) === 1 ? "project" : "projects"} after import
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs"
+                  onClick={() => {
+                    if (!leftoverProjects) return;
+                    const allSelected = leftoverProjects.every((project) =>
+                      selectedLeftoverIds.has(project.id),
+                    );
+                    setSelectedLeftoverIds(
+                      allSelected ? new Set() : new Set(leftoverProjects.map((project) => project.id)),
+                    );
+                  }}
+                >
+                  {leftoverProjects?.every((project) => selectedLeftoverIds.has(project.id))
+                    ? "Clear selection"
+                    : "Select all"}
+                </Button>
+              </div>
+              {leftoverGroups.map((group) => (
+                <div key={group.companyId} className="rounded-lg border">
+                  <div className="border-b bg-muted/30 px-3 py-2 text-xs font-medium">
+                    {group.companyName}
+                  </div>
+                  <div className="divide-y">
+                    {group.projects.map((project) => {
+                      const checked = selectedLeftoverIds.has(project.id);
+                      return (
+                        <label
+                          key={project.id}
+                          className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs"
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={(value) => {
+                              setSelectedLeftoverIds((prev) => {
+                                const next = new Set(prev);
+                                if (value === true) next.add(project.id);
+                                else next.delete(project.id);
+                                return next;
+                              });
+                            }}
+                          />
+                          <span className="font-medium">{project.name}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => downloadErpPaymentsSheetTemplate()}>
               <Download className="h-3.5 w-3.5" />
@@ -284,9 +437,10 @@ export function ErpPaymentsBulkUpdateModal({
               <Upload className="mb-2 h-8 w-8 text-muted-foreground" />
               <p className="text-sm font-medium">Drop the payments Excel file here</p>
               <p className="mt-1 max-w-xl text-[11px] text-muted-foreground">
-                Company Name matches the company. Deal value with GST, paid amount, and pending
-                amount are divided equally among the company’s projects. If the start and end dates
-                span more than one year, those amounts are also divided by the number of years.
+                Detailed sheet: company row first, then company / project rows. Deal is one year.
+                25-26 and 26-27 received amounts decide whether the account is new, renewed, or not
+                renewed yet. Described projects are updated one by one. Auto-divide is used only
+                when the sheet mentions the company alone.
               </p>
             </button>
           ) : null}
@@ -314,10 +468,10 @@ export function ErpPaymentsBulkUpdateModal({
                       <th className="px-2 py-2">Row</th>
                       <th className="px-2 py-2">Company</th>
                       <th className="px-2 py-2">Match</th>
-                      <th className="px-2 py-2">Years</th>
-                      <th className="px-2 py-2">Deal with GST / project</th>
-                      <th className="px-2 py-2">Paid / project</th>
-                      <th className="px-2 py-2">Pending / project</th>
+                      <th className="px-2 py-2">Cycle</th>
+                      <th className="px-2 py-2">Deal</th>
+                      <th className="px-2 py-2">Received</th>
+                      <th className="px-2 py-2">Pending</th>
                       <th className="px-2 py-2">Next due / Renewal</th>
                       <th className="px-2 py-2">Result</th>
                     </tr>
@@ -327,7 +481,9 @@ export function ErpPaymentsBulkUpdateModal({
                       return (
                         <tr key={row.rowNumber} className="border-b align-top last:border-0">
                           <td className="px-2 py-2 tabular-nums">{row.rowNumber}</td>
-                          <td className="px-2 py-2 font-medium">{row.client || "—"}</td>
+                          <td className="px-2 py-2 font-medium">
+                            {row.projectName ? `${row.client} / ${row.projectName}` : row.client || "—"}
+                          </td>
                           <td className="px-2 py-2">
                             {row.action === "pick" || row.action === "update" ? (
                               <div className="grid gap-1">
@@ -345,10 +501,34 @@ export function ErpPaymentsBulkUpdateModal({
                                     }));
                                   }}
                                 />
+                                {row.projectName && (picks[row.rowNumber]?.companyId || row.companyId) ? (
+                                  <ProjectSearchPicker
+                                    projects={projects.filter(
+                                      (project) =>
+                                        project.companyId ===
+                                        (picks[row.rowNumber]?.companyId ?? row.companyId),
+                                    )}
+                                    value={picks[row.rowNumber]?.projectId ?? row.projectId ?? ""}
+                                    onChange={(projectId) => {
+                                      setPicks((prev) => ({
+                                        ...prev,
+                                        [row.rowNumber]: {
+                                          ...prev[row.rowNumber],
+                                          companyId:
+                                            prev[row.rowNumber]?.companyId ?? row.companyId,
+                                          projectId: projectId || undefined,
+                                        },
+                                      }));
+                                    }}
+                                  />
+                                ) : null}
                                 {row.action === "update" ? (
                                   <span className="text-[11px] text-muted-foreground">
-                                    Applies to all {row.projectCount ?? 0}{" "}
-                                    {(row.projectCount ?? 0) === 1 ? "project" : "projects"}
+                                    {row.projectName
+                                      ? "Updates this project only"
+                                      : `Auto-divides across ${row.projectCount ?? 0} ${
+                                          (row.projectCount ?? 0) === 1 ? "project" : "projects"
+                                        }`}
                                   </span>
                                 ) : null}
                               </div>
@@ -356,7 +536,17 @@ export function ErpPaymentsBulkUpdateModal({
                               <span className="text-muted-foreground">—</span>
                             )}
                           </td>
-                          <td className="px-2 py-2 tabular-nums">{row.years ?? "—"}</td>
+                          <td className="px-2 py-2">
+                            {row.sheetKind === "detailed"
+                              ? row.cycle === "new"
+                                ? `New ${fy.current}`
+                                : row.cycle === "renewed"
+                                  ? "Renewed"
+                                  : row.cycle === "not_renewed"
+                                    ? "Not renewed"
+                                    : "—"
+                              : (row.years ?? "—")}
+                          </td>
                           <td className="px-2 py-2 tabular-nums">
                             {row.projectDealWithGst != null ? formatInr(row.projectDealWithGst) : "—"}
                           </td>
@@ -368,7 +558,7 @@ export function ErpPaymentsBulkUpdateModal({
                           </td>
                           <td className="px-2 py-2">
                             {row.nextDueDate
-                              ? `${row.multiYear ? "Due" : "Renewal"} ${row.nextDueDate}`
+                              ? `${row.paymentComplete || (!row.sheetKind && !row.multiYear) ? "Renewal" : row.multiYear ? "Due" : "Due"} ${row.nextDueDate}`
                               : "—"}
                           </td>
                           <td className="px-2 py-2">
@@ -381,7 +571,9 @@ export function ErpPaymentsBulkUpdateModal({
                               )}
                             >
                               {row.action === "update"
-                                ? `${row.companyName} · all projects`
+                                ? row.projectName
+                                  ? `${row.companyName} / ${row.projectName}`
+                                  : `${row.companyName} · auto-divide ${row.projectCount ?? 0} projects`
                                 : row.reason}
                             </span>
                           </td>
@@ -393,15 +585,54 @@ export function ErpPaymentsBulkUpdateModal({
               </div>
             </>
           ) : null}
+            </>
+          )}
         </div>
 
         <AlertDialogFooter className="shrink-0 border-t px-5 py-3">
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy || updateCount === 0} onClick={() => void applyImport()}>
-            {busy ? "Updating…" : `Update ${updateCount} rows`}
-          </Button>
+          {showingCleanup ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => handleOpenChange(false)}
+              >
+                Keep remaining projects
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy || selectedLeftoverIds.size === 0}
+                onClick={() => setConfirmDeleteOpen(true)}
+              >
+                {busy
+                  ? "Deleting…"
+                  : `Delete ${selectedLeftoverIds.size} ${
+                      selectedLeftoverIds.size === 1 ? "project" : "projects"
+                    }`}
+              </Button>
+            </>
+          ) : (
+            <>
+              <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+              <Button disabled={busy || updateCount === 0} onClick={() => void applyImport()}>
+                {busy ? "Updating…" : `Update ${updateCount} rows`}
+              </Button>
+            </>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+    <ConfirmDeleteDialog
+      open={confirmDeleteOpen}
+      onOpenChange={setConfirmDeleteOpen}
+      title="Delete remaining projects?"
+      description={`This removes ${selectedLeftoverIds.size} tracker ${
+        selectedLeftoverIds.size === 1 ? "project" : "projects"
+      } that were not described on the payments sheet.`}
+      onConfirm={() => void deleteSelectedLeftovers()}
+    />
+    </>
   );
 }
