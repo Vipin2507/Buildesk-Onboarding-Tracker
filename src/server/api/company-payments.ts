@@ -64,6 +64,7 @@ export const applyErpPaymentsSheet = createServerFn({ method: "POST" })
               startDate: z.string().nullable().optional(),
               endDate: z.string().nullable().optional(),
               dueDates: z.array(z.string().min(1)).max(40).optional(),
+              dueAmounts: z.array(z.number()).max(40).optional(),
               renewalOrNew: z.string().max(80).optional(),
               remarks: z.string().max(2000).optional(),
               sheetKind: z.enum(["legacy", "detailed"]).optional(),

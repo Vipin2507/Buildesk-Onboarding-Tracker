@@ -81,6 +81,7 @@ export type ErpPaymentsSheetRawRow = {
   paidAmount: number | null;
   pendingAmount: number | null;
   dueDates: string[];
+  dueAmounts: number[];
   nextDueAmount: number | null;
   remarks: string;
   parseErrors: string[];
@@ -338,7 +339,54 @@ export function parseSheetDueDates(value: unknown): { dates: string[]; invalid: 
     if (date) dates.push(date);
     else invalid = true;
   }
-  return { dates: [...new Set(dates)].sort(), invalid: invalid && dates.length === 0 };
+  return { dates: [...new Set(dates)], invalid: invalid && dates.length === 0 };
+}
+
+function looksLikeGroupedAmount(raw: string) {
+  const compact = raw.replace(/\s/g, "");
+  return /^-?\d{1,3}(,\d{2,3})+(\.\d+)?$/.test(compact);
+}
+
+/** Split comma-separated due amounts. Keeps Indian/Western grouped numbers as one amount. */
+export function parseSheetDueAmounts(value: unknown): { amounts: number[]; invalid: boolean } {
+  if (value == null || value === "") return { amounts: [], invalid: false };
+  if (typeof value === "number" && Number.isFinite(value)) return { amounts: [value], invalid: false };
+  const raw = cellStr(value);
+  if (!raw) return { amounts: [], invalid: false };
+
+  const listParts = /[;\n|]/.test(raw)
+    ? raw.split(/[;\n|]+/)
+    : /,\s/.test(raw)
+      ? raw.split(/,\s+/)
+      : looksLikeGroupedAmount(raw) || !raw.includes(",")
+        ? [raw]
+        : raw.split(",");
+
+  const amounts: number[] = [];
+  let invalid = false;
+  for (const part of listParts.map((item) => item.trim()).filter(Boolean)) {
+    const amount = parseNumber(part);
+    if (amount == null) invalid = true;
+    else amounts.push(roundMoney(amount));
+  }
+  return { amounts, invalid: invalid || (raw.length > 0 && amounts.length === 0) };
+}
+
+export function pairDueSchedule(dates: string[], amounts: number[]) {
+  if (dates.length === 0) return { dates: [], amounts };
+  const pairs = dates.map((date, index) => ({
+    date,
+    amount: amounts[index] ?? (amounts.length === 1 ? amounts[0]! : null),
+  }));
+  pairs.sort((left, right) => left.date.localeCompare(right.date));
+  return {
+    dates: pairs.map((pair) => pair.date),
+    amounts: pairs.every((pair) => pair.amount != null)
+      ? pairs.map((pair) => pair.amount!)
+      : amounts.length === 1
+        ? pairs.map(() => amounts[0]!)
+        : amounts,
+  };
 }
 
 function settledPaidAndPending(
@@ -467,6 +515,7 @@ export async function parseErpPaymentsSheetFile(file: File): Promise<ErpPayments
     const startDate = isEmptyImportDateValue(startRaw) ? null : normalizeImportDate(startRaw);
     const endDate = isEmptyImportDateValue(endRaw) ? null : normalizeImportDate(endRaw);
     const due = parseSheetDueDates(dueRaw);
+    const schedule = pairDueSchedule(due.dates, []);
     if (!isEmptyImportDateValue(startRaw) && !startDate) parseErrors.push("Start date is not a valid date");
     if (!isEmptyImportDateValue(endRaw) && !endDate) parseErrors.push("End date is not a valid date");
     if (due.invalid) parseErrors.push("Next due/Renewal is not a valid date");
@@ -482,7 +531,8 @@ export async function parseErpPaymentsSheetFile(file: File): Promise<ErpPayments
       dealValueWithGst: parseNumber(mapped["Amount with GST"] ? row[mapped["Amount with GST"]!] : ""),
       paidAmount: parseNumber(mapped["Paid amount"] ? row[mapped["Paid amount"]!] : ""),
       pendingAmount: parseNumber(mapped["Pending amount"] ? row[mapped["Pending amount"]!] : ""),
-      dueDates: due.dates,
+      dueDates: schedule.dates,
+      dueAmounts: [],
       nextDueAmount: null,
       remarks: read("Remarks"),
       parseErrors: client ? parseErrors : ["Company Name is required", ...parseErrors],
@@ -512,13 +562,24 @@ function parseDetailedPaymentsRows(json: Record<string, unknown>[]): ErpPayments
     const fyCurrent = parseNumber(mapped.fyCurrent ? row[mapped.fyCurrent] : "");
     const dueRaw = mapped.nextDueDate ? row[mapped.nextDueDate] : "";
     const due = parseSheetDueDates(dueRaw);
-    const nextDueAmount = parseNumber(mapped.nextDueAmount ? row[mapped.nextDueAmount] : "");
+    const dueAmountRaw = mapped.nextDueAmount ? row[mapped.nextDueAmount] : "";
+    const parsedAmounts = parseSheetDueAmounts(dueAmountRaw);
     const payment = cellStr(mapped.payment ? row[mapped.payment] : "");
     const subscription = cellStr(mapped.subscription ? row[mapped.subscription] : "");
     const amounts = currentCycleAmounts({ deal, pending, fyPrevious, fyCurrent });
     if (deal == null) parseErrors.push("Deal is required");
     if (due.invalid) parseErrors.push("Next due date is not a valid date");
-    const nextDue = due.dates[0] ?? null;
+    if (parsedAmounts.invalid) parseErrors.push("Next due amount is not a valid amount");
+    if (
+      due.dates.length > 0 &&
+      parsedAmounts.amounts.length > 1 &&
+      due.dates.length !== parsedAmounts.amounts.length
+    ) {
+      parseErrors.push("Next due amount count must match next due date count");
+    }
+    const schedule = pairDueSchedule(due.dates, parsedAmounts.amounts);
+    const nextDue = schedule.dates[0] ?? null;
+    const nextDueAmount = schedule.amounts[0] ?? parsedAmounts.amounts[0] ?? null;
     const startDate = amounts.cycle === "new" ? fy.currentStart : null;
     const endDate = amounts.paymentComplete ? nextDue : null;
 
@@ -533,7 +594,8 @@ function parseDetailedPaymentsRows(json: Record<string, unknown>[]): ErpPayments
       dealValueWithGst: deal,
       paidAmount: amounts.paid,
       pendingAmount: amounts.pending,
-      dueDates: due.dates,
+      dueDates: schedule.dates,
+      dueAmounts: schedule.amounts,
       nextDueAmount,
       remarks: [subscription, payment].filter(Boolean).join(" · "),
       parseErrors: split.company ? parseErrors : ["Company is required", ...parseErrors],

@@ -478,6 +478,7 @@ export type ErpPaymentsSheetApplyRow = {
   startDate?: string | null;
   endDate?: string | null;
   dueDates?: string[];
+  dueAmounts?: number[];
   renewalOrNew?: string;
   remarks?: string;
   sheetKind?: "legacy" | "detailed";
@@ -499,6 +500,7 @@ function sheetRowsForCompany(rows: ErpPaymentsSheetApplyRow[]): ErpPaymentsSheet
     paidAmount: row.paidAmount ?? null,
     pendingAmount: row.pendingAmount ?? null,
     dueDates: row.dueDates ?? [],
+    dueAmounts: row.dueAmounts ?? [],
     nextDueAmount: row.nextDueAmount ?? null,
     remarks: row.remarks ?? "",
     parseErrors: [],
@@ -511,10 +513,15 @@ function sheetRowsForCompany(rows: ErpPaymentsSheetApplyRow[]): ErpPaymentsSheet
   }));
 }
 
+function installmentAmountAt(amount: number | number[], index: number) {
+  if (Array.isArray(amount)) return amount[index] ?? amount[0] ?? 0;
+  return amount;
+}
+
 function replaceSheetInstallments(
   companyId: string,
   dueDates: string[],
-  amount: number,
+  amount: number | number[],
   pendingAmount: number,
   multiYear: boolean,
   projectId?: string | null,
@@ -544,7 +551,7 @@ function replaceSheetInstallments(
         projectId: projectId ?? null,
         sequence: index + 1,
         label: paid ? "Renewal" : multiYear ? `Year ${index + 1} payment` : "Installment",
-        amount: paid ? 0 : amount,
+        amount: paid ? 0 : installmentAmountAt(amount, index),
         dueDate: dueDate.slice(0, 10),
         status: paid ? "paid" : dueDate < today ? "overdue" : "pending",
         notes: ERP_PAYMENTS_SHEET_INSTALLMENT_NOTE,
@@ -557,7 +564,18 @@ function replaceSheetInstallments(
     db.update(t.companies)
       .set({
         installmentCount: dates.length,
-        installmentAmount: dates.length > 0 ? String(amount) : null,
+        installmentAmount:
+          dates.length > 0
+            ? String(
+                installmentAmountAt(
+                  amount,
+                  (() => {
+                    const nextIndex = dates.findIndex((date) => date >= today);
+                    return nextIndex >= 0 ? nextIndex : dates.length - 1;
+                  })(),
+                ),
+              )
+            : null,
         installmentDueDate:
           dates.find((date) => date >= today) ?? dates.at(-1) ?? null,
         updatedAt: now,
@@ -600,7 +618,9 @@ function applyDetailedProjectPayment(
   const installmentAmount =
     row.paymentComplete || pending <= 0
       ? 0
-      : (row.nextDueAmount ?? pending);
+      : row.dueAmounts && row.dueAmounts.length > 0
+        ? row.dueAmounts
+        : (row.nextDueAmount ?? pending);
   replaceSheetInstallments(
     project.companyId,
     dueDates,
@@ -671,7 +691,11 @@ function applyDetailedErpPaymentsSheet(
     replaceSheetInstallments(
       company.id,
       combined.dueDates,
-      source?.paymentComplete ? 0 : (source?.nextDueAmount ?? combined.annualPendingAmount),
+      source?.paymentComplete
+        ? 0
+        : source?.dueAmounts && source.dueAmounts.length > 0
+          ? source.dueAmounts
+          : (source?.nextDueAmount ?? combined.annualPendingAmount),
       combined.annualPendingAmount,
       false,
     );

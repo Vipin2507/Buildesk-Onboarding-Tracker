@@ -244,6 +244,7 @@ export function ErpPaymentsBulkUpdateModal({
             startDate: row.startDate,
             endDate: row.endDate,
             dueDates: row.dueDates,
+            dueAmounts: row.dueAmounts,
             renewalOrNew: row.renewalOrNew || undefined,
             remarks: row.remarks || undefined,
             sheetKind: row.sheetKind,
@@ -327,7 +328,7 @@ export function ErpPaymentsBulkUpdateModal({
           <AlertDialogDescription>
             {showingCleanup
               ? "These tracker projects were not described on the sheet for their company. Select the ones to delete, or keep them."
-              : "Upload the ERP payments sheet. The detailed sheet uses Company, Deal, 25-26, 26-27, Pending, Payment status, Next due date, and Next due amount. Company is either the company name or company / project. Deal is one year. Empty 25-26 means the account started in 26-27; only 25-26 means it is not renewed yet; both years means it was renewed. Next due date is the installment date until the cycle is fully paid, then the renewal date. If the sheet lists a company and its projects, only those described projects are updated. Auto-divide runs only when the sheet mentions the company alone. The older start/end date sheet still works. Recorded payment history stays as it is."}
+              : "Upload the ERP payments sheet. The detailed sheet uses Company, Deal, 25-26, 26-27, Pending, Payment status, Next due date, and Next due amount. Company is either the company name or company / project. Deal is one year. Empty 25-26 means the account started in 26-27; only 25-26 means it is not renewed yet; both years means it was renewed. Next due date is the installment date until the cycle is fully paid, then the renewal date. If the sheet lists a company and its projects, only those described projects are updated. Auto-divide runs only when the sheet mentions the company alone. Multiple next due dates and amounts can be comma-separated in the same order. The older start/end date sheet still works. Recorded payment history stays as it is."}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -557,9 +558,25 @@ export function ErpPaymentsBulkUpdateModal({
                             {row.projectPendingAmount != null ? formatInr(row.projectPendingAmount) : "—"}
                           </td>
                           <td className="px-2 py-2">
-                            {row.nextDueDate
-                              ? `${row.paymentComplete || (!row.sheetKind && !row.multiYear) ? "Renewal" : row.multiYear ? "Due" : "Due"} ${row.nextDueDate}`
-                              : "—"}
+                            {row.dueDates.length > 0 ? (
+                              <div className="space-y-0.5">
+                                {row.dueDates.map((date, index) => {
+                                  const amount = row.dueAmounts[index];
+                                  const label =
+                                    row.paymentComplete || (!row.sheetKind && !row.multiYear)
+                                      ? "Renewal"
+                                      : "Due";
+                                  return (
+                                    <div key={`${date}-${index}`}>
+                                      {label} {date}
+                                      {amount != null ? ` · ${formatInr(amount)}` : ""}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              "—"
+                            )}
                           </td>
                           <td className="px-2 py-2">
                             <span
