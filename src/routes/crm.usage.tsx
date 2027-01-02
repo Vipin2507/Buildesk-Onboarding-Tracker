@@ -1,7 +1,7 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Download, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -157,6 +157,14 @@ function rangeFor(days: number) {
   return { from: isoDate(start), to: isoDate(end) };
 }
 
+function windowIdForRange(from: string, to: string): WindowId {
+  for (const item of WINDOWS) {
+    const range = rangeFor(Number(item.id));
+    if (range.from === from && range.to === to) return item.id;
+  }
+  return "custom";
+}
+
 const KPI_TONE: Record<CardId, string> = {
   all: "tone-brand",
   using: "tone-ok",
@@ -258,18 +266,24 @@ function CrmUsagePage() {
   const [tableSort, setTableSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
   const [pageTab, setPageTab] = useState<"list" | "analysis">("list");
 
-  // Sync incoming route search params or roll over relative window if needed
+  const appliedSearch = useRef("");
+
+  // Apply dates from the URL only when those search params change, so a later
+  // From/To edit is not overwritten by the previous account-detail range.
   useEffect(() => {
-    if (search.from && search.to) {
+    const key = search.from && search.to ? `${search.from}|${search.to}` : "";
+    if (key && appliedSearch.current !== key) {
+      appliedSearch.current = key;
       if (search.from !== from || search.to !== to) {
         setFilters({
           from: search.from,
           to: search.to,
-          windowId: "custom",
+          windowId: windowIdForRange(search.from, search.to),
         });
       }
       return;
     }
+    if (!key) appliedSearch.current = "";
     if (windowId !== "custom") {
       const expected = rangeFor(Number(windowId));
       if (to !== expected.to || from !== expected.from) {
@@ -280,6 +294,16 @@ function CrmUsagePage() {
       }
     }
   }, [search.from, search.to, windowId, from, to, setFilters]);
+
+  useEffect(() => {
+    if (!from || !to) return;
+    if (search.from === from && search.to === to) return;
+    void navigate({
+      to: "/crm/usage",
+      search: { from, to },
+      replace: true,
+    });
+  }, [from, to, navigate, search.from, search.to]);
 
   const load = useCallback(async (range: { from: string; to: string }) => {
     setLoading(true);
@@ -294,9 +318,16 @@ function CrmUsagePage() {
   }, []);
 
   useEffect(() => {
-    if (from && to) {
-      void load({ from, to });
+    if (!from || !to) return;
+    if (from > to) {
+      toast.error("Start date must be on or before the end date");
+      return;
     }
+    if (eachIsoDay(from, to).length > 92) {
+      toast.error("Choose 92 days or fewer");
+      return;
+    }
+    void load({ from, to });
   }, [from, to, load]);
 
   const hasActiveFilters = Boolean(
@@ -627,7 +658,7 @@ function CrmUsagePage() {
 
       <div className="usage-toolbar">
         <div className="usage-windows" role="tablist" aria-label="Usage window">
-          {WINDOWS.map((item) => {
+          {[...WINDOWS, { id: "custom" as const, label: "Custom range" }].map((item) => {
             const on = windowId === item.id;
             return (
               <button
@@ -637,6 +668,11 @@ function CrmUsagePage() {
                 aria-selected={on}
                 className={cn("usage-window", on && "is-on")}
                 onClick={() => {
+                  if (item.id === "custom") {
+                    setFilters({ windowId: "custom", card: "all" });
+                    setFiltersOpen(true);
+                    return;
+                  }
                   const next = rangeFor(Number(item.id));
                   setFilters({
                     windowId: item.id,
@@ -659,75 +695,48 @@ function CrmUsagePage() {
           })}
         </div>
         {pageTab === "list" ? (
-          <>
-            <div className="usage-search">
-              <input
-                value={query}
-                onChange={(event) => setFilters({ query: event.target.value })}
-                placeholder="Search account, user ID, city, sales, or support..."
-                aria-label="Search accounts"
-              />
-              {query ? (
-                <button type="button" onClick={() => setFilters({ query: "" })} title="Clear search">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              className="usage-filter-btn"
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen((open) => !open)}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Filters
-              {drawerFilters > 0 ? <span className="usage-count">{drawerFilters}</span> : null}
-            </button>
-            {hasActiveFilters ? (
-              <button type="button" className="usage-reset" onClick={clearFilters}>
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset
+          <div className="usage-search">
+            <input
+              value={query}
+              onChange={(event) => setFilters({ query: event.target.value })}
+              placeholder="Search account, user ID, city, sales, or support..."
+              aria-label="Search accounts"
+            />
+            {query ? (
+              <button type="button" onClick={() => setFilters({ query: "" })} title="Clear search">
+                <X className="h-3.5 w-3.5" />
               </button>
             ) : null}
-            {filterChips.length > 0 ? (
-              <div className="usage-chips">
-                {filterChips.map((chip) => (
-                  <button key={chip.id} type="button" className="usage-chip-btn" onClick={() => setFilters(chip.patch)}>
-                    {chip.label}
-                    <X className="h-3 w-3" />
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </>
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className="usage-filter-btn"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen((open) => !open)}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          Filters
+          {drawerFilters > 0 ? <span className="usage-count">{drawerFilters}</span> : null}
+        </button>
+        {hasActiveFilters ? (
+          <button type="button" className="usage-reset" onClick={clearFilters}>
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </button>
+        ) : null}
+        {filterChips.length > 0 ? (
+          <div className="usage-chips">
+            {filterChips.map((chip) => (
+              <button key={chip.id} type="button" className="usage-chip-btn" onClick={() => setFilters(chip.patch)}>
+                {chip.label}
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+          </div>
         ) : null}
       </div>
 
-      <AnimatePresence mode="wait" initial={false}>
-      {pageTab === "analysis" ? (
-        <motion.div
-          key="analysis"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-        >
-          <CrmUsageAnalysis
-            rows={rows}
-            loading={loading}
-            from={from}
-            to={to}
-            onOpenAccount={openAccount}
-          />
-        </motion.div>
-      ) : (
-        <motion.div
-          key="list"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-        >
       <div className={cn("usage-drawer", filtersOpen && "is-open")} {...(!filtersOpen ? { inert: true } : {})}>
         <div className="usage-drawer-inner">
           <div className="usage-filters">
@@ -839,6 +848,31 @@ function CrmUsagePage() {
         </div>
       </div>
 
+      <AnimatePresence mode="wait" initial={false}>
+      {pageTab === "analysis" ? (
+        <motion.div
+          key="analysis"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <CrmUsageAnalysis
+            rows={rows}
+            loading={loading}
+            from={from}
+            to={to}
+            onOpenAccount={openAccount}
+          />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="list"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
       <div className="usage-kpis">
         {cards.map((item) => (
           <button

@@ -2671,6 +2671,7 @@ button.aa-row:focus-visible {
 .usage-windows {
   display: inline-flex;
   flex: none;
+  flex-wrap: wrap;
   gap: 2px;
   border-radius: 10px;
   background: var(--bg-subtle);
